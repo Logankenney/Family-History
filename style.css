@@ -6,11 +6,13 @@ header h1 { margin: 8px 0 0; font-size: 32px; letter-spacing: 1px; }
 header p, footer, .muted { color: var(--muted); }
 a { color: var(--accent); }
 .tree-wrap { overflow-x: auto; padding: 20px 20px 24px; }
+.snap { position: absolute; top: 0; width: 1px; height: 1px; scroll-snap-align: center; scroll-initial-target: nearest; }
 .tree { position: relative; margin: 0 auto; }
-.tree-in { position: absolute; top: 0; }
+.tree-in { position: absolute; }
 .lines { position: absolute; left: 0; top: 0; }
 .lines line { stroke: #b9a88f; stroke-width: 2; }
-.glabel { position: absolute; left: 0; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+.glabels { position: sticky; left: 0; width: 0; height: 0; z-index: 2; }
+.glabel { position: absolute; left: 0; white-space: nowrap; background: var(--bg); padding: 1px 6px; border-radius: 6px; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
 .tree .card { position: absolute; width: 136px; height: 64px; padding: 6px 4px; overflow: hidden; }
 .tree .card b { font-size: 13px; line-height: 1.2; }
 .tree .card.direct { border-color: #e0b77f; background: #fbf1e2; box-shadow: 0 0 0 2px #e0b77f55; }
