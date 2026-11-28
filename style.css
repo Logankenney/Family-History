@@ -5,6 +5,15 @@ header, main, footer { max-width: 1200px; margin: 0 auto; padding: 16px 20px; }
 header h1 { margin: 8px 0 0; font-size: 32px; letter-spacing: 1px; }
 header p, footer, .muted { color: var(--muted); }
 a { color: var(--accent); }
+.tree-wrap { overflow-x: auto; padding: 20px 20px 24px; }
+.tree { position: relative; margin: 0 auto; }
+.tree-in { position: absolute; top: 0; }
+.lines { position: absolute; left: 0; top: 0; }
+.lines line { stroke: #b9a88f; stroke-width: 2; }
+.glabel { position: absolute; left: 0; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+.tree .card { position: absolute; width: 136px; height: 64px; padding: 6px 4px; overflow: hidden; }
+.tree .card b { font-size: 13px; line-height: 1.2; }
+.tree .card.direct { border-color: #e0b77f; background: #fbf1e2; box-shadow: 0 0 0 2px #e0b77f55; }
 .gen { margin: 18px 0; }
 .gen h2 { font-size: 13px; letter-spacing: 3px; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; }
