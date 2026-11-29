@@ -1,0 +1,4 @@
+{
+ "about": "Family Map vault (kind file). Keyed fingerprints of places living relatives confirmed with consent; they cannot be read back without the owner's key. See controller/familyvault.py in Jarvis.",
+ "fingerprints": []
+}
