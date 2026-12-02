@@ -10,6 +10,7 @@
   const LINKS = ds.links.split(",").filter(Boolean);
   const LABELS = JSON.parse(ds.labels);
   const REF_RE = /^[0-9A-Z]{4}-[0-9A-Z]{2,4}$/;
+  const CONSENT = ds.consent || "FM-CONSENT Rev 1";   // the consent agreed to with the required tick box
   const $ = (id) => document.getElementById(id);
   const say = (id, text, kind) => { const el = $(id); if (!el) return; el.textContent = text || ""; el.className = `msg ${kind || ""}`; };
   const show = (id, on) => { const el = $(id); if (el) el.hidden = !on; };
@@ -36,7 +37,8 @@
   const minimal = { Prefer: "return=minimal" };
   const api = ds.provider === "supabase" ? {
     // create_user: the database's before-user-created hook lets in only emails that have been invited
-    sendCode: (email) => call("/auth/v1/otp", { method: "POST", body: { email, create_user: true } }),
+    // data: kept on the account when it is created (the consent tick box on the sign-in form)
+    sendCode: (email) => call("/auth/v1/otp", { method: "POST", body: { email, create_user: true, data: { consent: CONSENT, consent_at: new Date().toISOString() } } }),
     verify: async (email, code) => {
       const d = await call("/auth/v1/verify", { method: "POST", body: { type: "email", email, token: code } });
       return { token: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000, email };
@@ -71,7 +73,7 @@
     agentApproval: async (s) => { const r = await call("/rest/v1/fm_settings?select=value&key=eq.agent_approval", {}, s.token); return !!(r && r[0] && r[0].value === true); },
     setAgentApproval: (s, on) => call("/rest/v1/fm_settings?key=eq.agent_approval", { method: "PATCH", body: { value: !!on }, headers: minimal }, s.token),
   } : {
-    sendCode: (email) => call("/v1/auth/code", { method: "POST", body: { email } }),
+    sendCode: (email) => call("/v1/auth/code", { method: "POST", body: { email, consent: CONSENT } }),
     verify: async (email, code) => {
       const d = await call("/v1/auth/verify", { method: "POST", body: { email, code } });
       return { token: d.access_token, expires: Date.now() + (d.expires_in || 3600) * 1000, email };
@@ -279,7 +281,9 @@
     const fields = { full_name: f.full_name.value.trim(), relationship: f.relationship.value.trim() };
     if (f.birth.value.trim()) fields.birth = f.birth.value.trim();
     try {
-      await api.suggest(await fresh(), { person_ref: given || newRef(), kind: "claim", fields, reference: "" });
+      // the consent tick box (required): kept with the registration, for the admin who confirms it
+      await api.suggest(await fresh(), { person_ref: given || newRef(), kind: "claim", fields,
+        reference: `Agreed to the Family Map consent (${CONSENT}) on the sign-in page, ${new Date().toISOString()}` });
       regForm.hidden = true;
       say("fm-reg-msg", "Sent to Jarvis. Once it is confirmed, you can build your profile here.", "good");
       await loadMine();
