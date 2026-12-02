@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Family Map Ai</title>
+<script>
+// An old page address (people/<id>.html, <map>/people/<id>.html) now opens behind the sign-in.
+(function () {
+  var p = location.pathname, m = p.match(/\/(?:([a-z0-9-]+)\/)?(people\/[A-Z0-9-]+\.html)$/);
+  var base = m ? p.slice(0, m.index + 1) : (p.match(/^\/[^\/]+\//) || ["/"])[0];
+  location.replace(base + (m ? "#/" + (m[1] ? m[1] + "/" : "") + m[2] : ""));
+})();
+</script>
+</head>
+<body><p><a href="./">Family Map Ai</a></p></body>
+</html>

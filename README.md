@@ -17,3 +17,11 @@ This site is kept jointly by Jarvis and the Claude project "Family Map". Jarvis 
 ## Deploy
 
 Settings > Pages > Build and deployment > Source: Deploy from a branch, branch `main`, folder `/ (root)`. `.nojekyll` makes GitHub serve the files as they are.
+
+## Sign-in required (Family Map Ai)
+
+Since 2026-12-02 (Mentis AL-66) the family pages are not in this repository. This site is only the sign-in door for
+Family Map Ai: `index.html`, `gate.js` and `gate.css`. After an invited family member signs in, each page is read from
+the sign-in database (table `fm_site_pages`, readable only by invited members) and shown here. Old page addresses
+(`people/<id>.html`, `<map>/`) open the same page behind the sign-in. Jarvis builds the pages and loads them with
+`python3 tools/family_site_gate.py --out <this checkout> --push`; nothing family-related is pushed here any more.
