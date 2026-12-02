@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · Kelly Clan Family Map</title>
+<title>Sign in · Kelly Family Map</title>
 <link rel="stylesheet" href="../style.css">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src https://scthfkutgdyipjrgrdlu.supabase.co; form-action 'none'; base-uri 'none'">
 <meta name="robots" content="noindex">
@@ -35,6 +35,34 @@ this website. Anything shown publicly still needs your signed consent.</p>
 <section id="fm-in" hidden>
 <p class="who"><span>Signed in as <b id="fm-as"></b><span id="fm-role"></span></span><button type="button" class="plain" id="fm-out">Sign out</button></p>
 <p id="fm-none" class="msg bad" hidden>This email has not been invited to the Family Map yet. Ask the family member who sent you the link.</p>
+
+<fieldset id="fm-trees" hidden><legend>Your families</legend>
+<p class="muted">Each family is open only to its members, once their access is approved. Tick one or several to open them together.</p>
+<div id="fm-tree-list"></div>
+<div id="fm-tree-view"></div>
+<div id="fm-person" hidden></div>
+<details><summary>Ask to add a new family</summary>
+<form id="fm-newtree-form" autocomplete="off">
+<label class="f"><span>The family name (for example Remo)</span><input type="text" name="title" maxlength="40" required></label>
+<p><button type="submit">Ask</button></p><p id="fm-newtree-msg" class="msg" role="status"></p></form></details>
+<div id="fm-join" hidden><h2>Ask for access to your families</h2>
+<form id="fm-join-form" autocomplete="off">
+<p class="muted">Tick each family you belong to. A family opens once its head or the admin approves your request.</p>
+<div id="fm-family-list"></div>
+<p><button type="submit">Request access</button></p><p id="fm-join-msg" class="msg" role="status"></p></form></div>
+<details id="fm-branch" hidden><summary>Connect a branch to another family</summary>
+<form id="fm-branch-form" autocomplete="off">
+<label class="f"><span>From your family</span><select id="fm-branch-from"></select></label>
+<label class="f"><span>The person who joins the two families</span><select id="fm-branch-person"></select></label>
+<label class="f"><span>The other family</span><select name="to" id="fm-branch-to" required></select></label>
+<label class="f"><span>How they connect (optional)</span><input type="text" name="note" maxlength="500"></label>
+<p><button type="submit">Ask</button></p><p id="fm-branch-msg" class="msg" role="status"></p></form></details>
+<div id="fm-tree-review" hidden><h2>Family requests to approve</h2>
+<p class="muted">Each request is decided once. A new family or branch is added only when it is approved.</p><div id="fm-tree-asks"></div></div>
+<div id="fm-agents" hidden><h2>Agent access permissions</h2>
+<label class="tick"><input type="checkbox" id="fm-agent-approval"> Agents (such as Jarvis) may approve family requests</label>
+<p class="muted">Off: only you or a head of family approves.</p><p id="fm-agents-msg" class="msg" role="status"></p></div>
+</fieldset>
 
 <fieldset id="fm-admin" hidden><legend>Admin</legend>
 <label class="f"><span>Every profile</span></label>

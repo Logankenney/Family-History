@@ -1,10 +1,9 @@
-# Kelly Clan Family Map
+# Kelly Family Map
 
 A static family map website, served by GitHub Pages.
 
-- `index.html`: the family tree by generation. Click a name to open that person's page.
-- `people/<FamilySearch id>.html`: one page for each person who has died.
-- `<map>/index.html` and `<map>/people/`: the other family maps (Kenney, Remo), built the same way from `docs/family-map/maps/<map>.json`.
+- `index.html` and `<map>/index.html`: a sign-in page. The family trees are members only (since 2026-12-02): each tree, its people's pages and pictures are shown only to signed-in relatives who are part of that tree, on `account/`, from the family sign-in database. No names are published here.
+- `account/`: the family sign-in, profile and tree pages. `sign/`: the consent signing page.
 - `vault/places.json`: the Family Map vault's keyed fingerprints of places living relatives confirmed with consent (no names or places; kept by `tools/family_vault.py` in Jarvis, not by this build).
 - Living people are shown only as "Living" (or, for relatives already named in a published source, by name) and have no page.
 
