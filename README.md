@@ -1,4 +1,4 @@
-# Kelly Clan Family Map
+# Kelly Family Map
 
 A static family map website, served by GitHub Pages.
 
