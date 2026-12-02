@@ -79,6 +79,11 @@ a.tc:hover { box-shadow: 0 2px 8px rgba(0,0,0,.18); }
 .map iframe { display: block; width: 100%; height: 210px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
 .map figcaption { font-size: 13px; color: var(--muted); margin-top: 3px; }
 .mapnav { max-width: 1200px; margin: 0 auto; padding: 10px 20px 0; font-size: 14px; color: var(--muted); }
+.map iframe { border: 3px solid var(--c, var(--line)); }
+a.pl { color: inherit; text-decoration: none; border: 2px solid var(--c, var(--line)); border-radius: 4px; padding: 0 3px; }
+a.pl:hover { background: color-mix(in srgb, var(--c) 14%, transparent); text-decoration: underline; }
+.map figcaption a.pl { border-width: 1px; }
+.addresses li { margin: 4px 0; }
 .fm-add { font-weight: bold; }
 .pop { display: none; position: fixed; inset: 0; z-index: 50; }
 .pop:target { display: block; }
