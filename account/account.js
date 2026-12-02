@@ -256,8 +256,9 @@
     try {
       await api.suggest(await fresh(), { person_ref: given || newRef(), kind: "claim", fields, reference: "" });
       regForm.hidden = true;
-      say("fm-reg-msg", "Sent. Once it is confirmed, you can build your profile here.", "good");
+      say("fm-reg-msg", "Sent to Jarvis. Once it is confirmed, you can build your profile here.", "good");
       await loadMine();
+      backToSite("fm-reg-msg");
     } catch (_) { say("fm-reg-msg", "It could not be sent. Please try again.", "bad"); }
   });
 
@@ -312,11 +313,27 @@
     say("fm-save-msg", "Sending…");
     try {
       await api.suggest(await fresh(), { person_ref: editing, kind: mode === "add" ? "add" : "modify", fields: changes, reference: prof.elements.reference.value.trim() });
-      say("fm-save-msg", "Sent for approval. Jarvis checks it first, then it is approved by the family archive. Until then the approved version stays.", "good");
+      say("fm-save-msg", "Saved and sent to Jarvis, which logs and checks it before it is approved. Until then the approved version stays.", "good");
       if (mode === "add") mode = "modify";
       await loadMine(); if (isReviewer()) await loadQueue();
+      backToSite("fm-save-msg");
     } catch (_) { say("fm-save-msg", "It could not be sent. Please try again.", "bad"); }
   });
+
+  // after a save, back to the Family Map (2026-12-02 06:32Z "log and send updates to jarvis and load the family map
+  // site"): the whole page (out of the pop-up too) goes to the map's home after a moment, unless "Stay here" is pressed
+  function backToSite(msgId) {
+    const box = document.getElementById(msgId);
+    if (!box) return;
+    const stay = el("button", { type: "button", textContent: "Stay here" });
+    const note = el("span", { textContent: " Opening the Family Map… " });
+    box.append(note, stay);
+    const timer = setTimeout(() => {
+      const home = new URL("../index.html", location.href).href;
+      try { (window.top || window).location.href = home; } catch (_) { location.href = home; }
+    }, 3000);
+    stay.addEventListener("click", () => { clearTimeout(timer); note.remove(); stay.remove(); });
+  }
 
   // ---- my suggestions ---------------------------------------------------------------------------------------------
   const STATUS = { pending: "Waiting", checked: "Checked, waiting for approval", approved: "Approved", rejected: "Not approved" };

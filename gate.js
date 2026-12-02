@@ -113,7 +113,7 @@
   }
   function render(html, path) {
     const doc = new DOMParser().parseFromString(html, "text/html");
-    doc.querySelectorAll("script, link, meta, base, object, embed, form, .pop, a.fm-add, a.fm-me").forEach((n) => n.remove());
+    doc.querySelectorAll("script, link, meta, base, object, embed, form, .pop, a.fm-add, a.fm-profile-btn").forEach((n) => n.remove());
     doc.querySelectorAll("iframe").forEach((f) => { if (!FRAMES.test(f.getAttribute("src") || "")) f.remove(); });
     doc.querySelectorAll("*").forEach((n) => { for (const at of [...n.attributes]) if (/^on/i.test(at.name)) n.removeAttribute(at.name); });
     doc.querySelectorAll("a[href]").forEach((a) => link(a, path));
