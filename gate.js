@@ -141,6 +141,10 @@
     }
     if (rows && rows.length) { say(""); render(rows[0].html, path); return; }
     if (path !== "index.html") { location.hash = "#/index.html"; return; }
+    try {    // not in the Kelly tree: open the first tree this member is in
+      const mine = await call("/rest/v1/fm_site_pages?select=path&path=like.*index.html&order=path", {}, session.token);
+      if (mine && mine.length) { location.hash = `#/${mine[0].path}`; return; }
+    } catch (_) { /* fall through */ }
     show("gate-signin", false); show("gate-who", true); show("gate-page", false);
     $("gate-as").textContent = session.email;
     say("This email has not been invited to Family Map Ai yet. Ask the family member who invited you.", "bad");
