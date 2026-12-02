@@ -21,7 +21,8 @@
 .acct .pic { width: 140px; text-align: center; font-size: 13px; }
 .acct .pic img { width: 140px; height: 140px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: block; }
 .acct .avatar { width: 96px; height: 96px; object-fit: cover; border-radius: 50%; border: 1px solid var(--line); }
-.acct .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: #fff; }
+.acct .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: #fff; width: auto; text-align: left; }
+.acct .card b { display: inline; font-size: inherit; }
 .acct .card h3 { font-size: 16px; margin: 0 0 4px; }
 .acct .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); margin-right: 4px; }
 .acct .tag.high { border-color: #2f6a2f; color: #2f6a2f; }
@@ -32,3 +33,9 @@
 .acct table.diff { width: 100%; border-collapse: collapse; font-size: 14px; }
 .acct table.diff td { border-top: 1px dashed var(--line); padding: 4px 6px; vertical-align: top; white-space: pre-wrap; }
 .acct ul.checks { margin: 4px 0; padding-left: 18px; font-size: 14px; }
+.acct ul.tree-lines, .acct ul.tree-lines ul { list-style: none; padding-left: 18px; margin: 4px 0; border-left: 1px dashed var(--line); }
+.acct ul.tree-lines { border-left: 0; padding-left: 0; }
+.acct details { margin: 10px 0; }
+.acct button.link { background: none; border: 0; padding: 0; color: var(--accent); font-weight: bold; text-decoration: underline; cursor: pointer; }
+.acct .card h4 { margin: 12px 0 2px; font-size: 15px; }
+.acct summary { cursor: pointer; color: var(--accent); }

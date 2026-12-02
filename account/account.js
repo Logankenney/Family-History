@@ -56,6 +56,18 @@
     link: (s, m) => call("/rest/v1/fm_members", { method: "POST", body: [m], headers: { Prefer: "resolution=merge-duplicates,return=minimal" } }, s.token),
     upload: (s, path, file) => call(`/storage/v1/object/fm-pictures/${path}`, { method: "POST", raw: file, headers: { "Content-Type": file.type } }, s.token),
     picture: (s, path) => call(`/storage/v1/object/authenticated/fm-pictures/${path}`, { blob: true }, s.token),
+    myTrees: (s) => call("/rest/v1/rpc/fm_my_trees", { method: "POST", body: {} }, s.token),
+    treeDocs: (s, slugs) => call(`/rest/v1/fm_tree_docs?select=tree,doc&tree=in.(${slugs.map(enc).join(",")})`, {}, s.token),
+    askTree: (s, t) => call("/rest/v1/fm_trees", { method: "POST", body: [t], headers: minimal }, s.token),
+    askJoin: (s, j) => call("/rest/v1/fm_tree_members", { method: "POST", body: [j], headers: minimal }, s.token),
+    askBranch: (s, b) => call("/rest/v1/fm_branches", { method: "POST", body: [b], headers: minimal }, s.token),
+    treeAsks: async (s) => ({
+      trees: await call("/rest/v1/fm_trees?select=slug,title,status,requested_by&status=eq.pending&order=created_at", {}, s.token),
+      joins: await call("/rest/v1/fm_tree_members?select=tree,email,role,status,added_by&status=eq.pending&order=created_at", {}, s.token),
+      branches: await call("/rest/v1/fm_branches?select=id,tree_a,tree_b,person_ref,note,status,requested_by&status=eq.pending&order=id", {}, s.token),
+    }),
+    treeReview: (s, kind, ref, decision) => call("/rest/v1/rpc/fm_tree_review", { method: "POST", body: { kind, ref: String(ref), decision } }, s.token),
+    joinReview: (s, tree, email, decision) => call(`/rest/v1/fm_tree_members?tree=eq.${enc(tree)}&email=eq.${enc(email)}`, { method: "PATCH", body: { status: decision }, headers: minimal }, s.token),
   } : {
     sendCode: (email) => call("/v1/auth/code", { method: "POST", body: { email } }),
     verify: async (email, code) => {
@@ -74,6 +86,14 @@
     link: (s, m) => call("/v1/members", { method: "POST", body: m }, s.token),
     upload: (s, path, file) => call(`/v1/pictures/${path}`, { method: "PUT", raw: file, headers: { "Content-Type": file.type } }, s.token),
     picture: (s, path) => call(`/v1/pictures/${path}`, { blob: true }, s.token),
+    myTrees: (s) => call("/v1/trees", {}, s.token),
+    treeDocs: (s, slugs) => call(`/v1/trees/docs?trees=${slugs.map(enc).join(",")}`, {}, s.token),
+    askTree: (s, t) => call("/v1/trees", { method: "POST", body: t }, s.token),
+    askJoin: (s, j) => call(`/v1/trees/${enc(j.tree)}/members`, { method: "POST", body: j }, s.token),
+    askBranch: (s, b) => call("/v1/branches", { method: "POST", body: b }, s.token),
+    treeAsks: (s) => call("/v1/trees/asks", {}, s.token),
+    treeReview: (s, kind, ref, decision) => call(`/v1/${kind === "tree" ? "trees" : "branches"}/${enc(ref)}/review`, { method: "POST", body: { decision } }, s.token),
+    joinReview: (s, tree, email, decision) => call(`/v1/trees/${enc(tree)}/members/${enc(email)}`, { method: "PATCH", body: { status: decision } }, s.token),
   };
 
   // ---- session --------------------------------------------------------------------------------------------------
@@ -143,6 +163,7 @@
     show("fm-review", isReviewer());
     if (isAdmin()) await loadPeople(rows);
     if (isReviewer()) await loadQueue();
+    await loadTrees();
     if (me.person_ref) await openEditor(me.person_ref, "mine");
     else await registration();
     await loadMine();
@@ -426,6 +447,163 @@
     if (!rows.length) box.append(el("p", { className: "muted", textContent: "No edits yet." }));
     for (const r of rows) box.append(editCard(r, {}, null));
   });
+
+  // ---- family trees: each only for the people in it (2026-12-02) ------------------------------------------------
+  // pick one or several of your trees; ask for a new tree, to join one, or for a branch joining two trees
+  const TREE_SLUG = /^[a-z]{2,20}$/;
+  const TKEY = "fm-trees";
+  let myTrees = [], treeDocs = {};
+  const chosen = () => { try { return JSON.parse(store.getItem(TKEY) || "[]"); } catch (_) { return []; } };
+  function lines(doc) {
+    // lines of descent from the tree's first ancestor, as nested lists (a living person is "Living")
+    const byId = Object.fromEntries(doc.people.map((x) => [x.id, x]));
+    const label = (id) => { const x = byId[id]; if (!x) return id; const y = x.living ? "" : [x.born, x.died].filter((v) => v != null).join("–"); return y ? `${x.name} (${y})` : x.name; };
+    const kids = {}, spouses = {};
+    for (const f of doc.families || []) for (const a of f.parents) {
+      kids[a] = (kids[a] || []).concat(f.children);
+      spouses[a] = (spouses[a] || []).concat(f.parents.filter((b) => b !== a));
+    }
+    const seen = new Set();
+    const node = (id, depth) => {
+      seen.add(id);
+      const sp = [...new Set(spouses[id] || [])].map(label).join(", ");
+      const x = byId[id];
+      const name = x && !x.living ? el("button", { type: "button", className: "link", textContent: label(id) }) : el("b", { textContent: label(id) });
+      if (x && !x.living) name.addEventListener("click", () => personView(doc, id));
+      const li = el("li", {}, name, sp ? ` · married ${sp}` : "");
+      const cs = [...new Set(kids[id] || [])].filter((c) => !seen.has(c));
+      if (cs.length && depth < 30) { const ul = el("ul"); for (const c of cs) ul.append(node(c, depth + 1)); li.append(ul); }
+      return li;
+    };
+    return el("ul", { className: "tree-lines" }, node(doc.first_ancestor, 0));
+  }
+  const SAFE_URL = /^https?:\/\/[^\s]+$/i;
+  const FINDING_LABELS = [["full_name", "Full name"], ["birthday", "Born"], ["birth_place", "Birth place"],
+    ["death_date", "Died"], ["death_place", "Place of death"], ["burial", "Burial"], ["confidence", "Confidence"]];
+  const STORIES = [["history", "Full history"], ["growing_up", "Growing up"], ["family_life", "Family life"],
+    ["professional_life", "Working life"], ["fun_facts", "Fun facts"], ["conflicts", "Records that disagree"]];
+  const asText = (v) => Array.isArray(v) ? v.map((i) => (i && typeof i === "object") ? Object.values(i).filter(Boolean).join(", ") : String(i)).join("\n") : (v && typeof v === "object") ? Object.values(v).filter(Boolean).join(", ") : String(v);
+  function personView(doc, id) {
+    // one person who has died: what their page on the site used to show, as text only
+    const x = doc.people.find((p) => p.id === id), f = (doc.findings || {})[id] || {};
+    const box = $("fm-person");
+    const dl = el("dl", { className: "view" });
+    const years = [x.born, x.died].filter((v) => v != null).join("–");
+    for (const [k, lbl] of FINDING_LABELS) if (f[k]) dl.append(el("dt", { textContent: lbl }), el("dd", { textContent: asText(f[k]) }));
+    for (const [k, lbl] of [["occupations", "Work"], ["residences", "Lived in"]]) if (f[k] && f[k].length) dl.append(el("dt", { textContent: lbl }), el("dd", { textContent: asText(f[k]) }));
+    const parts = [el("h3", { textContent: years ? `${x.name} (${years})` : x.name }), el("p", { className: "muted", textContent: doc.title }), dl];
+    for (const [k, lbl] of STORIES) if (f[k]) parts.push(el("h4", { textContent: lbl }), el("p", { textContent: asText(f[k]) }));
+    if (f.news && f.news.length) parts.push(el("h4", { textContent: "News" }), el("p", { textContent: asText(f.news) }));
+    if (f.sources && f.sources.length) {
+      const ul = el("ul");
+      for (const src of f.sources) {
+        const cite = (src && src.citation) || String(src);
+        const url = src && src.url && SAFE_URL.test(src.url) ? src.url : "";
+        ul.append(el("li", {}, url ? el("a", { href: url, rel: "noopener noreferrer", target: "_blank", textContent: cite }) : cite));
+      }
+      parts.push(el("h4", { textContent: "Sources" }), ul);
+    }
+    if (!Object.keys(f).length) parts.push(el("p", { className: "muted", textContent: "No research notes for this person yet." }));
+    box.replaceChildren(el("div", { className: "card" }, ...parts));
+    box.hidden = false;
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  async function showTrees() {
+    const pick = chosen().filter((t) => myTrees.some((x) => x.slug === t));
+    const box = $("fm-tree-view");
+    box.replaceChildren();
+    if (!pick.length) { box.append(el("p", { className: "muted", textContent: "Tick one or more trees above to open them." })); return; }
+    const need = pick.filter((t) => !treeDocs[t]);
+    if (need.length) {
+      try { for (const r of (await api.treeDocs(await fresh(), need)) || []) treeDocs[r.tree] = r.doc; }
+      catch (_) { box.append(el("p", { className: "msg bad", textContent: "The trees could not be loaded." })); return; }
+    }
+    for (const t of pick) {
+      const doc = treeDocs[t];
+      if (!doc) continue;
+      const shared = pick.filter((o) => o !== t && treeDocs[o]).map((o) => {
+        const ids = new Set(treeDocs[o].people.map((x) => x.id));
+        return [o, doc.people.filter((x) => ids.has(x.id)).length];
+      }).filter(([, n]) => n);
+      box.append(el("div", { className: "card" }, el("h3", { textContent: doc.title }),
+        shared.length ? el("p", { className: "muted", textContent: `Shares ${shared.map(([o, n]) => `${n} ${n === 1 ? "person" : "people"} with ${treeDocs[o].title}`).join(", ")}.` }) : null,
+        lines(doc)));
+    }
+  }
+  async function loadTrees() {
+    show("fm-trees", true);
+    try { myTrees = (await api.myTrees(await fresh())) || []; } catch (_) { myTrees = []; }
+    const list = $("fm-tree-list"), sel = chosen();
+    list.replaceChildren();
+    if (!myTrees.length) list.append(el("p", { className: "muted", textContent: "You are not in a family tree yet. Ask to join one below, or ask for a new tree." }));
+    for (const t of myTrees) {
+      const box = el("input", { type: "checkbox", value: t.slug, checked: sel.includes(t.slug) });
+      box.addEventListener("change", () => {
+        const now = [...list.querySelectorAll("input:checked")].map((x) => x.value);
+        store.setItem(TKEY, JSON.stringify(now));
+        showTrees();
+      });
+      list.append(el("label", { className: "tick" }, box, ` ${t.title}`));
+    }
+    const from = $("fm-branch-from");
+    from.replaceChildren(...myTrees.map((t) => el("option", { value: t.slug, textContent: t.title })));
+    await branchPeople();
+    await showTrees();
+    if (isReviewer() || myTrees.length) await loadTreeAsks();
+  }
+  async function branchPeople() {
+    const t = $("fm-branch-from").value, who = $("fm-branch-person");
+    who.replaceChildren();
+    if (!t) return;
+    if (!treeDocs[t]) { try { for (const r of (await api.treeDocs(await fresh(), [t])) || []) treeDocs[r.tree] = r.doc; } catch (_) { return; } }
+    for (const x of (treeDocs[t] ? treeDocs[t].people : [])) who.append(el("option", { value: x.id, textContent: x.name }));
+  }
+  $("fm-branch-from").addEventListener("change", branchPeople);
+  const asked = (id, text, ok) => say(id, text, ok ? "good" : "bad");
+  $("fm-newtree-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target, title = f.elements.title.value.trim();
+    const slug = title.toLowerCase().replace(/[^a-z]/g, "").slice(0, 20);
+    if (!TREE_SLUG.test(slug)) { asked("fm-newtree-msg", "Use a family name of at least two letters.", false); return; }
+    try { await api.askTree(await fresh(), { slug, title }); f.reset(); asked("fm-newtree-msg", "Asked. The admin approves new trees; you will then look after it.", true); }
+    catch (x) { asked("fm-newtree-msg", x.code === "23505" ? "There is already a tree with that name: ask to join it instead." : (x.message || "It could not be sent."), false); }
+  });
+  $("fm-join-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target, tree = f.elements.tree.value.trim().toLowerCase();
+    if (!TREE_SLUG.test(tree)) { asked("fm-join-msg", "Type the tree's short name, such as kenney.", false); return; }
+    try { await api.askJoin(await fresh(), { tree, email: session.email }); f.reset(); asked("fm-join-msg", "Asked. The head of that tree approves who joins.", true); }
+    catch (x) { asked("fm-join-msg", x.code === "23505" ? "You have already asked to join that tree." : "It could not be sent. Check the tree's name.", false); }
+  });
+  $("fm-branch-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target, tree_b = f.elements.to.value.trim().toLowerCase();
+    const b = { tree_a: $("fm-branch-from").value, tree_b, person_ref: $("fm-branch-person").value, note: f.elements.note.value.trim() };
+    if (!b.tree_a || !b.person_ref) { asked("fm-branch-msg", "Choose one of your trees and the person who joins them.", false); return; }
+    if (!TREE_SLUG.test(tree_b) || tree_b === b.tree_a) { asked("fm-branch-msg", "Type the other tree's short name, such as remo.", false); return; }
+    try { await api.askBranch(await fresh(), b); f.reset(); asked("fm-branch-msg", "Asked. The head of the other tree approves the branch.", true); }
+    catch (x) { asked("fm-branch-msg", x.code === "23505" ? "That branch has already been asked for." : "It could not be sent. Check the other tree's name.", false); }
+  });
+  async function loadTreeAsks() {
+    const box = $("fm-tree-asks");
+    box.replaceChildren();
+    let a;
+    try { a = await api.treeAsks(await fresh()); } catch (_) { return; }
+    const rows = [];
+    for (const t of a.trees || []) if (isAdmin()) rows.push([`New tree: ${t.title} (${t.slug}), asked by ${t.requested_by}`, (d) => api.treeReview(session, "tree", t.slug, d)]);
+    for (const j of a.joins || []) if (j.email !== session.email) rows.push([`${j.email} asks to join ${j.tree}`, (d) => api.joinReview(session, j.tree, j.email, d)]);
+    for (const b of a.branches || []) if (b.requested_by !== session.email) rows.push([`Branch from ${b.tree_a} to ${b.tree_b} through ${b.person_ref}${b.note ? `: ${b.note}` : ""} (asked by ${b.requested_by})`, (d) => api.treeReview(session, "branch", b.id, d)]);
+    show("fm-tree-review", rows.length > 0);
+    for (const [text, act] of rows) {
+      const out = el("span", { className: "msg" });
+      const yes = el("button", { type: "button", textContent: "Approve" }), no = el("button", { type: "button", className: "plain", textContent: "Reject" });
+      const go = async (d) => { try { await fresh(); await act(d); out.textContent = d === "approved" ? "Approved." : "Rejected."; out.className = "msg good"; yes.disabled = no.disabled = true; }
+                               catch (x) { out.textContent = x.message || "It could not be saved."; out.className = "msg bad"; } };
+      yes.addEventListener("click", () => go("approved"));
+      no.addEventListener("click", () => go("rejected"));
+      box.append(el("div", { className: "card" }, el("p", { textContent: text }), el("div", { className: "row" }, yes, no, out)));
+    }
+  }
 
   if (session) enter(); else show("fm-signin", true);
 })();
