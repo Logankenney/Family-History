@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · Kelly Clan Family Map</title>
 <link rel="stylesheet" href="../style.css">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://scthfkutgdyipjrgrdlu.supabase.co; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src https://scthfkutgdyipjrgrdlu.supabase.co; form-action 'none'; base-uri 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="account.css">
@@ -14,12 +14,13 @@
 <body>
 <main class="acct">
 <h1>Family sign-in</h1>
-<p>For living members of the family who have been added. Sign in with your email (no password) to see and change what the family
-archive keeps about you. What you save here is private: it is not put on this website. Anything shown publicly still
-needs your signed consent.</p>
+<p>For members of the family who have been invited. Sign in with your email (no password) to build your profile and
+suggest changes. Every change is checked and approved before it counts. What you save here is private: it is not put on
+this website. Anything shown publicly still needs your signed consent.</p>
 <noscript><p class="msg bad">Signing in needs JavaScript.</p></noscript>
 <div id="fm-acct" data-provider="supabase" data-url="https://scthfkutgdyipjrgrdlu.supabase.co" data-key="sb_publishable_XF5M3gMaT-Nu3Z0lgpbeiQ_xQIR844y"
- data-fields="full_name,other_names,relationship,parents,birth,birth_place,current_city,places,occupation,education,hobbies,story,email,contact,wiki,facebook,instagram,x,linkedin,tiktok,youtube,other_social" data-links="wiki,facebook,instagram,x,linkedin,tiktok,youtube,other_social">
+ data-fields="full_name,other_names,relationship,parents,birth,birth_place,current_city,places,occupation,education,hobbies,story,email,contact,wiki,facebook,instagram,x,linkedin,tiktok,youtube,other_social,addresses,other_emails,background" data-links="wiki,facebook,instagram,x,linkedin,tiktok,youtube,other_social"
+ data-labels="{&quot;full_name&quot;: &quot;Your full name&quot;, &quot;other_names&quot;: &quot;Other names (maiden name, nicknames)&quot;, &quot;relationship&quot;: &quot;How you are related to the family (for example \&quot;granddaughter of Emmett Kelly\&quot;)&quot;, &quot;parents&quot;: &quot;Your parents&#x27; names&quot;, &quot;birth&quot;: &quot;Year or date of birth&quot;, &quot;birth_place&quot;: &quot;Place of birth (city and state)&quot;, &quot;current_city&quot;: &quot;City and state where you live now&quot;, &quot;places&quot;: &quot;Other places you have lived (city and state, years)&quot;, &quot;occupation&quot;: &quot;Occupation&quot;, &quot;education&quot;: &quot;Education&quot;, &quot;hobbies&quot;: &quot;Hobbies and interests (separate with commas)&quot;, &quot;story&quot;: &quot;A story, memory or short biography you are happy to share&quot;, &quot;email&quot;: &quot;Email (kept private; never published)&quot;, &quot;contact&quot;: &quot;Phone (kept private; never published)&quot;, &quot;wiki&quot;: &quot;A wiki page about you, if there is one (https://...)&quot;, &quot;facebook&quot;: &quot;Facebook (https://...)&quot;, &quot;instagram&quot;: &quot;Instagram (https://...)&quot;, &quot;x&quot;: &quot;X / Twitter (https://...)&quot;, &quot;linkedin&quot;: &quot;LinkedIn (https://...)&quot;, &quot;tiktok&quot;: &quot;TikTok (https://...)&quot;, &quot;youtube&quot;: &quot;YouTube (https://...)&quot;, &quot;other_social&quot;: &quot;Other social or web pages (one https://... per line)&quot;, &quot;addresses&quot;: &quot;Every address you have lived at (one per line: years, street, city, state)&quot;, &quot;other_emails&quot;: &quot;Other email addresses (one per line; kept private)&quot;, &quot;background&quot;: &quot;Background and family history you know (where the family came from, who was who)&quot;, &quot;confirmed&quot;: &quot;What you confirm is correct&quot;, &quot;photo&quot;: &quot;Your profile picture&quot;, &quot;pictures&quot;: &quot;Your pictures&quot;}" data-confirm="{&quot;full_name&quot;: &quot;Name&quot;, &quot;birth&quot;: &quot;Birth date&quot;, &quot;birth_place&quot;: &quot;Birth place&quot;, &quot;current_city&quot;: &quot;Where I live now&quot;}" data-maxpic="5000000">
 <section id="fm-signin" hidden>
 <form id="fm-email-form" autocomplete="on"><fieldset><legend>Sign in</legend>
 <label class="f"><span>Your email</span><input type="email" name="email" maxlength="200" autocomplete="email" required></label>
@@ -31,23 +32,57 @@ needs your signed consent.</p>
 <p id="fm-in-msg" class="msg" role="status"></p>
 </section>
 <section id="fm-in" hidden>
-<p class="who"><span>Signed in as <b id="fm-as"></b></span><button type="button" class="plain" id="fm-out">Sign out</button></p>
-<p id="fm-none" class="msg bad" hidden>This email has not been added to the Family Map yet. Ask the family member who sent you the link.</p>
+<p class="who"><span>Signed in as <b id="fm-as"></b><span id="fm-role"></span></span><button type="button" class="plain" id="fm-out">Sign out</button></p>
+<p id="fm-none" class="msg bad" hidden>This email has not been invited to the Family Map yet. Ask the family member who sent you the link.</p>
+
 <fieldset id="fm-admin" hidden><legend>Admin</legend>
-<label class="f"><span>Open a relative's profile</span><select id="fm-pick"></select></label>
-<p><button type="button" id="fm-pick-go">Open</button></p>
-<form id="fm-add-form"><p><b>Add a relative who may sign in</b></p>
-<label class="f"><span>Their email</span><input type="email" name="email" maxlength="200" required></label>
-<label class="f"><span>Their reference (as in their consent link, for example PUBL-00)</span><input type="text" name="person_ref" maxlength="9"></label>
-<label class="f"><span>Role</span><select name="role"><option value="relative">Relative (own profile only)</option><option value="admin">Admin (every profile)</option></select></label>
-<p><button type="submit">Add</button></p><p id="fm-add-msg" class="msg" role="status"></p></form>
+<label class="f"><span>Every profile</span></label>
+<div class="row"><select id="fm-pick" aria-label="Every profile"></select>
+<button type="button" id="fm-open">Open</button><button type="button" id="fm-add">Add</button><button type="button" id="fm-modify">Modify</button></div>
+<p id="fm-admin-msg" class="msg" role="status"></p>
+<div id="fm-view" hidden></div>
 </fieldset>
-<form id="fm-profile" autocomplete="off"><fieldset id="fm-edit" hidden><legend>Profile <span id="fm-ref"></span><span id="fm-mine"> (yours)</span></legend>
-<label class="f"><span>Your full name</span><input type="text" name="full_name" maxlength="120"></label><label class="f"><span>Other names (maiden name, nicknames)</span><input type="text" name="other_names" maxlength="120"></label><label class="f"><span>How you are related to the family (for example &quot;granddaughter of Emmett Kelly&quot;)</span><input type="text" name="relationship" maxlength="200"></label><label class="f"><span>Your parents&#x27; names</span><input type="text" name="parents" maxlength="200"></label><label class="f"><span>Year or date of birth</span><input type="text" name="birth" maxlength="40"></label><label class="f"><span>Place of birth (city and state)</span><input type="text" name="birth_place" maxlength="200"></label><label class="f"><span>City and state where you live now</span><input type="text" name="current_city" maxlength="200"></label><label class="f"><span>Other places you have lived (city and state, years)</span><textarea name="places" maxlength="400"></textarea></label><label class="f"><span>Occupation</span><input type="text" name="occupation" maxlength="200"></label><label class="f"><span>Education</span><textarea name="education" maxlength="400"></textarea></label><label class="f"><span>Hobbies and interests (separate with commas)</span><textarea name="hobbies" maxlength="400"></textarea></label><label class="f"><span>A story, memory or short biography you are happy to share</span><textarea name="story" maxlength="4000"></textarea></label><label class="f"><span>Email (kept private; never published)</span><input type="email" name="email" maxlength="200"></label><label class="f"><span>Phone (kept private; never published)</span><input type="text" name="contact" maxlength="200"></label><label class="f"><span>A wiki page about you, if there is one (https://...)</span><input type="url" name="wiki" maxlength="300" placeholder="https://"></label><label class="f"><span>Facebook (https://...)</span><input type="url" name="facebook" maxlength="300" placeholder="https://"></label><label class="f"><span>Instagram (https://...)</span><input type="url" name="instagram" maxlength="300" placeholder="https://"></label><label class="f"><span>X / Twitter (https://...)</span><input type="url" name="x" maxlength="300" placeholder="https://"></label><label class="f"><span>LinkedIn (https://...)</span><input type="url" name="linkedin" maxlength="300" placeholder="https://"></label><label class="f"><span>TikTok (https://...)</span><input type="url" name="tiktok" maxlength="300" placeholder="https://"></label><label class="f"><span>YouTube (https://...)</span><input type="url" name="youtube" maxlength="300" placeholder="https://"></label><label class="f"><span>Other social or web pages (one https://... per line)</span><textarea name="other_social" maxlength="900"></textarea></label>
-<p class="muted">Your email and phone are kept private and never published.</p>
-<p><button type="submit">Save</button></p>
+
+<fieldset id="fm-invite" hidden><legend>Invite someone to add and edit</legend>
+<form id="fm-invite-form" autocomplete="off">
+<label class="f"><span>Their email</span><input type="email" name="email" maxlength="200" required></label>
+<p class="muted">They can then sign in here, build their own profile and suggest changes. Jarvis checks every change and
+it is approved before it counts.</p>
+<p><button type="submit">Invite</button></p><p id="fm-invite-msg" class="msg" role="status"></p></form>
+</fieldset>
+
+<fieldset id="fm-review" hidden><legend>Approvals</legend>
+<p class="muted">Each change is checked by Jarvis first (shown with its confidence); then approve or reject it. Changes
+people make to their own profile from their own verified email have the highest confidence.</p>
+<p class="row"><button type="button" class="plain" id="fm-queue-reload">Refresh</button><span id="fm-review-msg" class="msg"></span></p>
+<div id="fm-queue"></div>
+<h2>Edit history</h2>
+<div class="row"><input type="text" id="fm-history-ref" maxlength="9" placeholder="A reference such as PUBL-00, or blank for all" aria-label="Reference">
+<button type="button" id="fm-history-go">Show</button></div>
+<div id="fm-history"></div>
+</fieldset>
+
+<fieldset id="fm-start" hidden><legend>Register your email to your profile</legend>
+<form id="fm-register" autocomplete="off">
+<p class="muted">Tell the family archive who you are. Once it is confirmed, you can build your profile here.</p>
+<label class="f"><span>Your full name</span><input type="text" name="full_name" maxlength="120" required></label>
+<label class="f"><span>How you are related to the family (for example "granddaughter of Emmett Kelly")</span><input type="text" name="relationship" maxlength="200" required></label>
+<label class="f"><span>Year or date of birth (helps match you)</span><input type="text" name="birth" maxlength="40"></label>
+<label class="f"><span>The reference from your consent link, if you have one (for example PUBL-00)</span><input type="text" name="consent_ref" maxlength="22"></label>
+<p><button type="submit">Send</button></p></form>
+<p id="fm-reg-msg" class="msg" role="status"></p>
+</fieldset>
+<form id="fm-profile" autocomplete="off"><section id="fm-edit" hidden>
+<h2><span id="fm-edit-title">My profile</span><span id="fm-ref"></span></h2>
+<fieldset><legend>About you</legend><label class="f"><span>Your full name</span><input type="text" name="full_name" maxlength="120"></label><label class="f"><span>Other names (maiden name, nicknames)</span><input type="text" name="other_names" maxlength="120"></label><label class="f"><span>How you are related to the family (for example &quot;granddaughter of Emmett Kelly&quot;)</span><input type="text" name="relationship" maxlength="200"></label><label class="f"><span>Your parents&#x27; names</span><input type="text" name="parents" maxlength="200"></label><label class="f"><span>Year or date of birth</span><input type="text" name="birth" maxlength="40"></label><label class="f"><span>Place of birth (city and state)</span><input type="text" name="birth_place" maxlength="200"></label><label class="f"><span>City and state where you live now</span><input type="text" name="current_city" maxlength="200"></label><label class="f"><span>Occupation</span><input type="text" name="occupation" maxlength="200"></label><label class="f"><span>Education</span><textarea name="education" maxlength="400"></textarea></label><label class="f"><span>Hobbies and interests (separate with commas)</span><textarea name="hobbies" maxlength="400"></textarea></label></fieldset><fieldset><legend>Confirm</legend><p class="muted">Tick what you know is right as it stands.</p><label class="tick"><input type="checkbox" name="confirm" value="full_name"> Name is correct</label><label class="tick"><input type="checkbox" name="confirm" value="birth"> Birth date is correct</label><label class="tick"><input type="checkbox" name="confirm" value="birth_place"> Birth place is correct</label><label class="tick"><input type="checkbox" name="confirm" value="current_city"> Where I live now is correct</label></fieldset><fieldset><legend>Addresses</legend><label class="f"><span>Every address you have lived at (one per line: years, street, city, state)</span><textarea name="addresses" maxlength="3000"></textarea></label><label class="f"><span>Other places you have lived (city and state, years)</span><textarea name="places" maxlength="400"></textarea></label></fieldset><fieldset><legend>Contact and web pages (kept private)</legend><label class="f"><span>Email (kept private; never published)</span><input type="email" name="email" maxlength="200"></label><label class="f"><span>Other email addresses (one per line; kept private)</span><textarea name="other_emails" maxlength="600"></textarea></label><label class="f"><span>Phone (kept private; never published)</span><input type="text" name="contact" maxlength="200"></label><label class="f"><span>A wiki page about you, if there is one (https://...)</span><input type="url" name="wiki" maxlength="300" placeholder="https://"></label><label class="f"><span>Facebook (https://...)</span><input type="url" name="facebook" maxlength="300" placeholder="https://"></label><label class="f"><span>Instagram (https://...)</span><input type="url" name="instagram" maxlength="300" placeholder="https://"></label><label class="f"><span>X / Twitter (https://...)</span><input type="url" name="x" maxlength="300" placeholder="https://"></label><label class="f"><span>LinkedIn (https://...)</span><input type="url" name="linkedin" maxlength="300" placeholder="https://"></label><label class="f"><span>TikTok (https://...)</span><input type="url" name="tiktok" maxlength="300" placeholder="https://"></label><label class="f"><span>YouTube (https://...)</span><input type="url" name="youtube" maxlength="300" placeholder="https://"></label><label class="f"><span>Other social or web pages (one https://... per line)</span><textarea name="other_social" maxlength="900"></textarea></label></fieldset><fieldset><legend>Pictures (kept private)</legend><p class="muted">Add pictures of yourself and your family, and choose which one is your profile picture.</p><div id="fm-pics" class="pics"></div><label class="f"><span>Add pictures (JPG, PNG or WEBP, up to 5 MB each)</span><input type="file" id="fm-upload" accept="image/jpeg,image/png,image/webp" multiple></label></fieldset><fieldset><legend>Stories and background</legend><label class="f"><span>A story, memory or short biography you are happy to share</span><textarea name="story" maxlength="4000"></textarea></label><label class="f"><span>Background and family history you know (where the family came from, who was who)</span><textarea name="background" maxlength="8000"></textarea></label></fieldset>
+<fieldset id="fm-ref-row"><legend>Reference</legend>
+<label class="f"><span>Where this comes from (a record, a document, who told you)</span><input type="text" name="reference" maxlength="500"></label>
+</fieldset>
+<p><button type="submit">Send for approval</button></p>
 <p id="fm-save-msg" class="msg" role="status"></p>
-</fieldset></form>
+</section></form>
+
+<section id="fm-mine" hidden><h2>Your changes</h2><div id="fm-mine-list"></div></section>
 </section>
 </div>
 </main>
