@@ -43,6 +43,12 @@ this website. Anything shown publicly still needs your signed consent.</p>
 <p id="fm-up-msg" class="msg" role="status"></p></fieldset></form>
 </section><p id="fm-in-msg" class="msg" role="status"></p>
 </section>
+<section id="fm-preview" hidden>
+<p class="who"><span><b>Preview access</b> (read only), until the Family Map is confirmed live and ready, or <span id="fm-preview-until"></span> at the latest.</span><button type="button" class="plain" id="fm-preview-end">Leave preview</button></p>
+<fieldset><legend>Every family</legend>
+<div id="fm-preview-list"></div>
+<div id="fm-preview-view"></div></fieldset>
+</section>
 <section id="fm-in" hidden>
 <p class="who"><span>Signed in as <b id="fm-as"></b><span id="fm-role"></span></span><button type="button" class="plain" id="fm-out">Sign out</button></p>
 <details id="fm-setpw"><summary>Set or change my password</summary>
@@ -81,7 +87,12 @@ this website. Anything shown publicly still needs your signed consent.</p>
 <p class="muted">Each request is decided once. A new family or branch is added only when it is approved.</p><div id="fm-tree-asks"></div></div>
 <div id="fm-agents" hidden><h2>Agent access permissions</h2>
 <label class="tick"><input type="checkbox" id="fm-agent-approval"> Agents (such as Jarvis) may approve family requests</label>
-<p class="muted">Off: only you or a head of family approves.</p><p id="fm-agents-msg" class="msg" role="status"></p></div>
+<p class="muted">Off: only you or a head of family approves.</p>
+<h3>Preview link</h3>
+<p class="muted">Until you confirm the Family Map is live and ready, the private preview link opens every family, read only, with no sign-in.</p>
+<p id="fm-preview-state" class="muted" role="status"></p>
+<p><button type="button" id="fm-live-ready" hidden>Confirm live and ready</button></p>
+<p id="fm-agents-msg" class="msg" role="status"></p></div>
 </fieldset>
 
 <fieldset id="fm-admin" hidden><legend>Admin</legend>

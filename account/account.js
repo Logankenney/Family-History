@@ -90,6 +90,10 @@
     treeReview: (s, kind, ref, decision) => call("/rest/v1/rpc/fm_tree_review", { method: "POST", body: { kind, ref: String(ref), decision } }, s.token),
     families: (s) => call("/rest/v1/rpc/fm_families", { method: "POST", body: {} }, s.token),
     agentApproval: async (s) => { const r = await call("/rest/v1/fm_settings?select=value&key=eq.agent_approval", {}, s.token); return !!(r && r[0] && r[0].value === true); },
+    // the pre-launch preview link: read only, no sign-in (the token is checked against its hash in the database)
+    preview: (token) => call("/rest/v1/rpc/fm_preview", { method: "POST", body: { token } }),
+    previewStatus: (s) => call("/rest/v1/rpc/fm_preview_status", { method: "POST", body: {} }, s.token),
+    setLiveReady: (s) => call("/rest/v1/fm_settings?key=eq.live_ready", { method: "PATCH", body: { value: true }, headers: minimal }, s.token),
     setAgentApproval: (s, on) => call("/rest/v1/fm_settings?key=eq.agent_approval", { method: "PATCH", body: { value: !!on }, headers: minimal }, s.token),
   } : {
     signUp: async (email, password) => {
@@ -126,6 +130,9 @@
     treeReview: (s, kind, ref, decision) => call(`/v1/trees/review`, { method: "POST", body: { kind, ref: String(ref), decision } }, s.token),
     families: (s) => call("/v1/families", {}, s.token),
     agentApproval: async (s) => !!(await call("/v1/settings/agent_approval", {}, s.token)).value,
+    preview: (token) => call("/v1/preview", { method: "POST", body: { token } }),
+    previewStatus: (s) => call("/v1/preview/status", {}, s.token),
+    setLiveReady: (s) => call("/v1/settings/live_ready", { method: "PUT", body: { value: true } }, s.token),
     setAgentApproval: (s, on) => call("/v1/settings/agent_approval", { method: "PUT", body: { value: !!on } }, s.token),
   };
 
@@ -142,6 +149,13 @@
   // the emailed sign-in link comes back to this page with the session in the address's #fragment (never sent to a
   // server); take it and clear it from the address bar
   const frag = new URLSearchParams(location.hash.replace(/^#/, ""));
+  // the pre-launch preview link (#preview=<token>): kept for this tab only and taken out of the address bar
+  const PKEY = "fm-preview";
+  if (frag.get("preview")) {
+    store.setItem(PKEY, frag.get("preview").slice(0, 200));
+    frag.delete("preview");
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   if (frag.get("access_token")) {
     try {
       recovering = frag.get("type") === "recovery";
@@ -740,7 +754,28 @@
     const box = $("fm-agent-approval");
     show("fm-agents", true);
     try { box.checked = await api.agentApproval(await fresh()); } catch (_) { box.checked = false; }
+    await loadPreviewStatus();
   }
+  async function loadPreviewStatus() {
+    let st = null;
+    try { st = await api.previewStatus(await fresh()); } catch (_) { st = null; }
+    const go = $("fm-live-ready");
+    if (!st) { $("fm-preview-state").textContent = "The preview link's state could not be read."; go.hidden = true; return; }
+    const when = (t) => new Date(t).toLocaleString();
+    $("fm-preview-state").textContent = st.live_ready ? "Live and ready: the preview link is ended."
+      : !st.set ? "No preview link is set."
+      : `The preview link works until ${when(st.expires_at)}. Used ${st.uses} time${st.uses === 1 ? "" : "s"}${st.last_use ? `, last ${when(st.last_use)}` : ""}.`;
+    go.hidden = !!st.live_ready || !st.set;
+  }
+  // one way: confirming "live and ready" deletes the preview link for good (two clicks, so it is never by accident)
+  $("fm-live-ready").addEventListener("click", async (e) => {
+    const b = e.target;
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Click again to confirm: the preview link stops working for good"; return; }
+    try { await api.setLiveReady(await fresh()); say("fm-agents-msg", "Live and ready. The preview link no longer works.", "good"); }
+    catch (x) { say("fm-agents-msg", x.message || "It could not be saved.", "bad"); }
+    b.dataset.sure = ""; b.textContent = "Confirm live and ready";
+    await loadPreviewStatus();
+  });
   $("fm-agent-approval").addEventListener("change", async (e) => {
     try { await api.setAgentApproval(await fresh(), e.target.checked); say("fm-agents-msg", e.target.checked ? "Agents may now approve family requests." : "Only a person approves family requests.", "good"); }
     catch (x) { e.target.checked = !e.target.checked; say("fm-agents-msg", x.message || "It could not be saved.", "bad"); }
@@ -773,7 +808,41 @@
       try { keep(await api.refresh({ refresh: c.r, email: String(c.e || "").toLowerCase(), token: "", expires: 0 })); }
       catch (_) { remember = false; keep(null); cookie.clear(); }
     }
-    if (session) await enter(); else show("fm-signin", true);
+    if (session) await enter();
+    else if (store.getItem(PKEY)) await previewMode(store.getItem(PKEY));
+    else show("fm-signin", true);
   }
+  // owner 2026-12-02 09:14Z: until the owner confirms "live and ready", the preview link opens every family, read only,
+  // with no sign-in (for the owner and the AI agents testing the site). Nothing here can save or approve anything.
+  async function previewMode(token) {
+    let d;
+    try { d = await api.preview(token); }
+    catch (_) {
+      store.removeItem(PKEY);
+      show("fm-signin", true);
+      say("fm-in-msg", "This preview link no longer works: the Family Map is live, so please sign in or sign up.", "bad");
+      return;
+    }
+    show("fm-signin", false); show("fm-preview", true);
+    const until = d.expires_at ? new Date(d.expires_at) : null;
+    $("fm-preview-until").textContent = until ? until.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "";
+    const trees = d.trees || [], docs = d.docs || {};
+    const list = $("fm-preview-list"), view = $("fm-preview-view");
+    const draw = () => {
+      view.replaceChildren();
+      for (const t of trees) {
+        if (!list.querySelector(`input[value="${t.slug}"]`).checked || !docs[t.slug]) continue;
+        view.append(el("div", { className: "card" }, el("h3", { textContent: docs[t.slug].title || t.title }), lines(docs[t.slug])));
+      }
+      if (!view.children.length) view.append(el("p", { className: "muted", textContent: "Tick one or more families above to open them." }));
+    };
+    list.replaceChildren(...trees.map((t) => {
+      const box = el("input", { type: "checkbox", value: t.slug, checked: true });
+      box.addEventListener("change", draw);
+      return el("label", { className: "tick" }, box, ` ${t.title}`);
+    }));
+    draw();
+  }
+  $("fm-preview-end").addEventListener("click", () => { store.removeItem(PKEY); location.reload(); });
   resume();
 })();
