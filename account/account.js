@@ -161,7 +161,7 @@
     if (!addForm.reportValidity()) return;
     const a = addForm.elements;
     const m = { email: a.email.value.trim().toLowerCase(), person_ref: a.person_ref.value.trim().toUpperCase() || null, role: a.role.value };
-    if (m.person_ref && !/^[0-9A-Z]{4}-[0-9A-Z]{2,4}$/.test(m.person_ref)) { say("fm-add-msg", "The reference looks like PUBL-01 or a FamilySearch id.", "bad"); return; }
+    if (m.person_ref && !/^[0-9A-Z]{4}-[0-9A-Z]{2,4}$/.test(m.person_ref)) { say("fm-add-msg", "The reference looks like PUBL-00 or a FamilySearch id.", "bad"); return; }
     if (!m.person_ref && m.role !== "admin") { say("fm-add-msg", "A relative needs a reference.", "bad"); return; }
     try { await api.addMember(await fresh(), m); addForm.reset(); say("fm-add-msg", `Added. ${m.email} can now sign in.`, "good"); await enter(); }
     catch (_) { say("fm-add-msg", "They could not be added.", "bad"); }
