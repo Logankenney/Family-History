@@ -48,11 +48,12 @@
   const minimal = { Prefer: "return=minimal" };
   const api = ds.provider === "supabase" ? {
     // create_user: the database's before-user-created hook lets in only emails that have been invited
-    // data: kept on the account when it is created (the consent tick box on the sign-in form)
-    sendCode: (email) => call("/auth/v1/otp", { method: "POST", body: { email, create_user: true, data: { consent: CONSENT, consent_at: new Date().toISOString() } } }),
-    verify: async (email, code) => {
-      const d = await call("/auth/v1/verify", { method: "POST", body: { type: "email", email, token: code } });
-      return { token: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000, email };
+    // "sign up and do not email a link" (2026-12-02 08:36Z): the account is made here with its password and signed in at
+    // once. Only invited emails get one (the database refuses the rest). data: kept on the account (the consent tick box).
+    // The password goes to the sign-in service only, which keeps a salted hash; it is never stored by this page.
+    signUp: async (email, password) => {
+      const d = await call("/auth/v1/signup", { method: "POST", body: { email, password, data: { consent: CONSENT, consent_at: new Date().toISOString() } } });
+      return d && d.access_token ? { token: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000, email } : null;
     },
     refresh: async (s) => {
       const d = await call("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: s.refresh } });
@@ -91,10 +92,9 @@
     agentApproval: async (s) => { const r = await call("/rest/v1/fm_settings?select=value&key=eq.agent_approval", {}, s.token); return !!(r && r[0] && r[0].value === true); },
     setAgentApproval: (s, on) => call("/rest/v1/fm_settings?key=eq.agent_approval", { method: "PATCH", body: { value: !!on }, headers: minimal }, s.token),
   } : {
-    sendCode: (email) => call("/v1/auth/code", { method: "POST", body: { email, consent: CONSENT } }),
-    verify: async (email, code) => {
-      const d = await call("/v1/auth/verify", { method: "POST", body: { email, code } });
-      return { token: d.access_token, expires: Date.now() + (d.expires_in || 3600) * 1000, email };
+    signUp: async (email, password) => {
+      const d = await call("/v1/auth/signup", { method: "POST", body: { email, password, consent: CONSENT } });
+      return d && d.access_token ? { token: d.access_token, refresh: d.refresh_token || "", expires: Date.now() + (d.expires_in || 3600) * 1000, email } : null;
     },
     refresh: async (s) => {
       const d = await call("/v1/auth/refresh", { method: "POST", body: { refresh_token: s.refresh } });
@@ -162,9 +162,45 @@
   }
 
   // ---- sign in --------------------------------------------------------------------------------------------------
-  const emailForm = $("fm-email-form"), codeForm = $("fm-code-form");
+  const emailForm = $("fm-email-form");
   const pwForm = $("fm-pw-form");
-  const MINPW = 10;
+  // "require high security password requirements" (2026-12-02 08:35Z): every rule must hold before a password is taken
+  const MINPW = 12;
+  const COMMON = ["password", "qwerty", "letmein", "welcome", "iloveyou", "abc123", "123456", "111111", "admin", "family", "monkey", "dragon", "football", "baseball", "sunshine", "princess"];
+  const RULES = [
+    ["len", `At least ${MINPW} characters`, (p) => p.length >= MINPW],
+    ["upper", "A capital letter", (p) => /[A-Z]/.test(p)],
+    ["lower", "A small letter", (p) => /[a-z]/.test(p)],
+    ["digit", "A number", (p) => /[0-9]/.test(p)],
+    ["symbol", "A symbol such as ! ? # or &", (p) => /[^A-Za-z0-9\s]/.test(p)],
+    ["plain", "Not a common password, a repeated pattern, or your email name", (p, email) => {
+      const low = p.toLowerCase(), name = String(email || "").split("@")[0].toLowerCase();
+      if (!p || COMMON.some((w) => low.includes(w))) return false;
+      if (name.length >= 4 && low.includes(name)) return false;
+      return !/(.)\1{3,}/.test(p) && !/(0123|1234|2345|3456|4567|5678|6789|abcd|qwer|asdf)/.test(low);
+    }],
+  ];
+  const failing = (p, email) => RULES.filter((r) => !r[2](p, email)).map((r) => r[1]);
+  // wires a "new password" + "the same again" pair: live rule list, strength bar, and the button stays off until
+  // every rule holds, both values are the same and (when there is one) the consent box is ticked
+  function passwordPair(form, button, emailOf) {
+    const f = form.elements, list = form.querySelector(".pw-rules"), bar = form.querySelector("meter"), word = form.querySelector(".pw-word");
+    for (const [key, text] of RULES) list.append(el("li", { textContent: text, id: `${form.id}-${key}` }));
+    const check = () => {
+      const p = f.password.value, email = emailOf();
+      let met = 0;
+      for (const [key, , test] of RULES) { const ok = test(p, email); met += ok ? 1 : 0; document.getElementById(`${form.id}-${key}`).classList.toggle("ok", ok); }
+      const score = !p ? 0 : met < RULES.length ? Math.min(met, 3) : p.length >= 16 ? 5 : 4;
+      bar.value = score;
+      word.textContent = !p ? "" : ["", "Too weak", "Too weak", "Not strong enough yet", "Strong", "Very strong"][score];
+      const same = p !== "" && p === f.again.value;
+      f.again.setCustomValidity(f.again.value && !same ? "The two passwords are not the same." : "");
+      form.querySelector(".pw-match").textContent = !f.again.value ? "" : same ? "The two passwords match." : "The two passwords are not the same yet.";
+      button.disabled = !(met === RULES.length && same && (!f.consent || f.consent.checked) && (!f.email || f.email.checkValidity()));
+    };
+    form.addEventListener("input", check); form.addEventListener("change", check); form.addEventListener("reset", () => setTimeout(check, 0));
+    check();
+  }
   const wantsKeep = () => { const on = $("fm-remember").checked; remember = on; store.setItem("fm-remember", on ? "1" : "0"); return on; };
   pwForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -173,7 +209,7 @@
     wantsKeep();
     say("fm-in-msg", "Checking…");
     try { keep(await api.password(email, pwForm.elements.password.value)); pwForm.reset(); say("fm-in-msg", ""); await enter(); }
-    catch (_) { pwForm.elements.password.value = ""; say("fm-in-msg", "That email and password did not work. Try again, use the emailed link below, or reset your password.", "bad"); }
+    catch (_) { pwForm.elements.password.value = ""; say("fm-in-msg", "That email and password did not work. Try again, or use Forgot password.", "bad"); }
   });
   $("fm-forgot").addEventListener("click", async () => {
     const email = pwForm.elements.email.value.trim().toLowerCase();
@@ -185,29 +221,39 @@
   $("fm-setpw-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target.elements;
-    if (f.password.value.length < MINPW) { say("fm-setpw-msg", `Use at least ${MINPW} characters.`, "bad"); return; }
+    const bad = failing(f.password.value, session && session.email);
+    if (bad.length) { say("fm-setpw-msg", `The password still needs: ${bad.join("; ")}.`, "bad"); return; }
     if (f.password.value !== f.again.value) { say("fm-setpw-msg", "The two passwords are not the same.", "bad"); return; }
     try { await api.setPassword(await fresh(), f.password.value); e.target.reset(); recovering = false; say("fm-setpw-msg", "Your password is saved. You can sign in with it next time.", "good"); }
     catch (x) { say("fm-setpw-msg", x.message || "It could not be saved. Please try again.", "bad"); }
   });
+  passwordPair($("fm-setpw-form"), $("fm-setpw-go"), () => (session && session.email) || "");
+  passwordPair(emailForm, $("fm-signup-go"), () => emailForm.elements.email.value);
   emailForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const email = emailForm.elements.email.value.trim().toLowerCase();
+    const f = emailForm.elements, email = f.email.value.trim().toLowerCase();
     if (!emailForm.reportValidity()) return;
+    // checked again here, whatever the button shows: strong, the same twice, and the consent ticked
+    const bad = failing(f.password.value, email);
+    if (bad.length) { say("fm-up-msg", `The password still needs: ${bad.join("; ")}.`, "bad"); return; }
+    if (f.password.value !== f.again.value) { say("fm-up-msg", "The two passwords are not the same.", "bad"); return; }
+    if (!f.consent.checked) { say("fm-up-msg", "Please tick the box to agree first.", "bad"); return; }
     wantsKeep();
-    say("fm-in-msg", "Sending…");
-    try { await api.sendCode(email); } catch (_) { /* the same answer either way: it does not say who is a member */ }
-    codeForm.elements.email.value = email;
-    show("fm-code-form", true);
-    say("fm-in-msg", "If this email has been invited, a sign-in email is on its way. Click its link, or type its code below. Check the spam folder too.", "good");
-  });
-  codeForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const email = codeForm.elements.email.value, code = codeForm.elements.code.value.replace(/\s+/g, "");
-    if (!/^[0-9]{6,10}$/.test(code)) { say("fm-in-msg", "The code is the number in the email.", "bad"); return; }
-    say("fm-in-msg", "Checking…");
-    try { wantsKeep(); keep(await api.verify(email, code)); codeForm.reset(); await enter(); }
-    catch (_) { say("fm-in-msg", "That code did not work. It may have expired: ask for a new one.", "bad"); }
+    say("fm-up-msg", "Creating your account…");
+    let made = null;
+    try { made = await api.signUp(email, f.password.value); }
+    catch (x) {
+      f.password.value = ""; f.again.value = ""; emailForm.dispatchEvent(new Event("input"));
+      const weak = /weak|password/i.test(`${x.code || ""} ${x.message || ""}`);
+      say("fm-up-msg", weak ? "That password was not accepted. Please choose a stronger one."
+        : "This account could not be created. Sign-up is for emails that have been invited: ask the family member who invited you. If you already have an account, sign in above or use Forgot password.", "bad");
+      return;
+    }
+    emailForm.reset();
+    // signed in straight away, then on to the Family Map view (2026-12-02 08:36Z "push the family map page after authentication")
+    if (made) { keep(made); say("fm-up-msg", ""); await enter(); $("fm-trees").scrollIntoView({ block: "start" }); return; }
+    // no session came back: the account already exists, or the sign-in service still wants the email confirmed
+    say("fm-up-msg", "Nearly there. If this email already has an account, sign in above or use Forgot password. Otherwise check your email to confirm it, then sign in above.", "good");
   });
   $("fm-out").addEventListener("click", async () => { if (session) await api.signOut(session); remember = false; keep(null); cookie.clear(); store.removeItem("fm-remember"); location.reload(); });
 

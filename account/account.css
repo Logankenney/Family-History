@@ -5,7 +5,7 @@
 .acct legend { font-weight: bold; padding: 0 6px; }
 .acct label.f { display: block; margin: 10px 0; }
 .acct label.f span { display: block; font-size: 14px; color: var(--muted); }
-.acct input[type=text], .acct input[type=email], .acct input[type=url], .acct select, .acct textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-sizing: border-box; }
+.acct input[type=text], .acct input[type=email], .acct input[type=password], .acct input[type=url], .acct select, .acct textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-sizing: border-box; }
 .acct textarea { min-height: 70px; }
 .acct button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
 .acct button.plain { background: transparent; color: var(--accent); }
@@ -17,6 +17,11 @@
 .acct .msg.good { color: #2f6a2f; }
 .acct .who { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .acct .tick { display: block; margin: 6px 0; }
+.acct .pw-rules { margin: 4px 0 10px; padding-left: 18px; font-size: .9em; color: var(--muted, #666); }
+.acct .pw-rules li.ok { color: #1c6b3c; }
+.acct .pw-rules li.ok::marker { content: "\2713  "; }
+.acct meter { width: 100%; height: 10px; }
+.acct button[disabled] { opacity: .5; cursor: not-allowed; }
 .acct .tick.consent { padding: 8px 10px; border: 1px solid var(--line, #ccc); border-radius: 6px; }
 .acct .pics { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
 .acct .pic { width: 140px; text-align: center; font-size: 13px; }
