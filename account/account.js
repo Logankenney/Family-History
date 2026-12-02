@@ -67,7 +67,9 @@
       branches: await call("/rest/v1/fm_branches?select=id,tree_a,tree_b,person_ref,note,status,requested_by&status=eq.pending&order=id", {}, s.token),
     }),
     treeReview: (s, kind, ref, decision) => call("/rest/v1/rpc/fm_tree_review", { method: "POST", body: { kind, ref: String(ref), decision } }, s.token),
-    joinReview: (s, tree, email, decision) => call(`/rest/v1/fm_tree_members?tree=eq.${enc(tree)}&email=eq.${enc(email)}`, { method: "PATCH", body: { status: decision }, headers: minimal }, s.token),
+    families: (s) => call("/rest/v1/rpc/fm_families", { method: "POST", body: {} }, s.token),
+    agentApproval: async (s) => { const r = await call("/rest/v1/fm_settings?select=value&key=eq.agent_approval", {}, s.token); return !!(r && r[0] && r[0].value === true); },
+    setAgentApproval: (s, on) => call("/rest/v1/fm_settings?key=eq.agent_approval", { method: "PATCH", body: { value: !!on }, headers: minimal }, s.token),
   } : {
     sendCode: (email) => call("/v1/auth/code", { method: "POST", body: { email } }),
     verify: async (email, code) => {
@@ -92,8 +94,10 @@
     askJoin: (s, j) => call(`/v1/trees/${enc(j.tree)}/members`, { method: "POST", body: j }, s.token),
     askBranch: (s, b) => call("/v1/branches", { method: "POST", body: b }, s.token),
     treeAsks: (s) => call("/v1/trees/asks", {}, s.token),
-    treeReview: (s, kind, ref, decision) => call(`/v1/${kind === "tree" ? "trees" : "branches"}/${enc(ref)}/review`, { method: "POST", body: { decision } }, s.token),
-    joinReview: (s, tree, email, decision) => call(`/v1/trees/${enc(tree)}/members/${enc(email)}`, { method: "PATCH", body: { status: decision } }, s.token),
+    treeReview: (s, kind, ref, decision) => call(`/v1/trees/review`, { method: "POST", body: { kind, ref: String(ref), decision } }, s.token),
+    families: (s) => call("/v1/families", {}, s.token),
+    agentApproval: async (s) => !!(await call("/v1/settings/agent_approval", {}, s.token)).value,
+    setAgentApproval: (s, on) => call("/v1/settings/agent_approval", { method: "PUT", body: { value: !!on } }, s.token),
   };
 
   // ---- session --------------------------------------------------------------------------------------------------
@@ -512,7 +516,7 @@
     const pick = chosen().filter((t) => myTrees.some((x) => x.slug === t));
     const box = $("fm-tree-view");
     box.replaceChildren();
-    if (!pick.length) { box.append(el("p", { className: "muted", textContent: "Tick one or more trees above to open them." })); return; }
+    if (!pick.length) { box.append(el("p", { className: "muted", textContent: "Tick one or more families above to open them." })); return; }
     const need = pick.filter((t) => !treeDocs[t]);
     if (need.length) {
       try { for (const r of (await api.treeDocs(await fresh(), need)) || []) treeDocs[r.tree] = r.doc; }
@@ -535,7 +539,7 @@
     try { myTrees = (await api.myTrees(await fresh())) || []; } catch (_) { myTrees = []; }
     const list = $("fm-tree-list"), sel = chosen();
     list.replaceChildren();
-    if (!myTrees.length) list.append(el("p", { className: "muted", textContent: "You are not in a family tree yet. Ask to join one below, or ask for a new tree." }));
+    if (!myTrees.length) list.append(el("p", { className: "muted", textContent: "No family is open to you yet. Ask for access to your families below; each opens once it is approved." }));
     for (const t of myTrees) {
       const box = el("input", { type: "checkbox", value: t.slug, checked: sel.includes(t.slug) });
       box.addEventListener("change", () => {
@@ -547,9 +551,15 @@
     }
     const from = $("fm-branch-from");
     from.replaceChildren(...myTrees.map((t) => el("option", { value: t.slug, textContent: t.title })));
+    let all = [];
+    try { all = (await api.families(await fresh())) || []; } catch (_) { all = []; }
+    $("fm-branch-to").replaceChildren(el("option", { value: "", textContent: "Choose a family…" }), ...all.map((t) => el("option", { value: t.slug, textContent: t.title })));
+    show("fm-branch", myTrees.length > 0);
     await branchPeople();
     await showTrees();
-    if (isReviewer() || myTrees.length) await loadTreeAsks();
+    await loadFamilies();
+    await loadTreeAsks();
+    if (isAdmin()) await loadAgentAccess();
   }
   async function branchPeople() {
     const t = $("fm-branch-from").value, who = $("fm-branch-person");
@@ -565,24 +575,52 @@
     const f = e.target, title = f.elements.title.value.trim();
     const slug = title.toLowerCase().replace(/[^a-z]/g, "").slice(0, 20);
     if (!TREE_SLUG.test(slug)) { asked("fm-newtree-msg", "Use a family name of at least two letters.", false); return; }
-    try { await api.askTree(await fresh(), { slug, title }); f.reset(); asked("fm-newtree-msg", "Asked. The admin approves new trees; you will then look after it.", true); }
-    catch (x) { asked("fm-newtree-msg", x.code === "23505" ? "There is already a tree with that name: ask to join it instead." : (x.message || "It could not be sent."), false); }
+    try { await api.askTree(await fresh(), { slug, title }); f.reset(); asked("fm-newtree-msg", "Asked. The family is added once the admin approves it; you will then look after it.", true); }
+    catch (x) { asked("fm-newtree-msg", x.code === "23505" ? "There is already a family with that name: ask for access to it instead." : (x.message || "It could not be sent."), false); }
   });
+  async function loadFamilies() {
+    // every family's name (nothing else) and where my own request stands; tick and ask for access
+    let fams = [];
+    try { fams = (await api.families(await fresh())) || []; } catch (_) { fams = []; }
+    const box = $("fm-family-list");
+    box.replaceChildren();
+    const open = fams.filter((f) => f.my_status !== "approved");
+    show("fm-join", open.length > 0);
+    for (const f of open) {
+      const state = f.my_status === "pending" ? " (asked, waiting for approval)" : f.my_status === "rejected" ? " (not approved)" : "";
+      const tick = el("input", { type: "checkbox", value: f.slug, disabled: !!f.my_status });
+      box.append(el("label", { className: "tick" }, tick, ` ${f.title}${state}`));
+    }
+  }
   $("fm-join-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const f = e.target, tree = f.elements.tree.value.trim().toLowerCase();
-    if (!TREE_SLUG.test(tree)) { asked("fm-join-msg", "Type the tree's short name, such as kenney.", false); return; }
-    try { await api.askJoin(await fresh(), { tree, email: session.email }); f.reset(); asked("fm-join-msg", "Asked. The head of that tree approves who joins.", true); }
-    catch (x) { asked("fm-join-msg", x.code === "23505" ? "You have already asked to join that tree." : "It could not be sent. Check the tree's name.", false); }
+    const picked = [...$("fm-family-list").querySelectorAll("input:checked")].map((x) => x.value);
+    if (!picked.length) { asked("fm-join-msg", "Tick the families you belong to.", false); return; }
+    let sent = 0;
+    for (const tree of picked) {
+      try { await api.askJoin(await fresh(), { tree, email: session.email }); sent += 1; } catch (_) { /* already asked */ }
+    }
+    asked("fm-join-msg", sent ? "Asked. You will see each family once it is approved." : "Those requests were already sent.", sent > 0);
+    await loadFamilies();
   });
   $("fm-branch-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const f = e.target, tree_b = f.elements.to.value.trim().toLowerCase();
+    const f = e.target, tree_b = f.elements.to.value;
     const b = { tree_a: $("fm-branch-from").value, tree_b, person_ref: $("fm-branch-person").value, note: f.elements.note.value.trim() };
     if (!b.tree_a || !b.person_ref) { asked("fm-branch-msg", "Choose one of your trees and the person who joins them.", false); return; }
-    if (!TREE_SLUG.test(tree_b) || tree_b === b.tree_a) { asked("fm-branch-msg", "Type the other tree's short name, such as remo.", false); return; }
-    try { await api.askBranch(await fresh(), b); f.reset(); asked("fm-branch-msg", "Asked. The head of the other tree approves the branch.", true); }
+    if (!TREE_SLUG.test(tree_b) || tree_b === b.tree_a) { asked("fm-branch-msg", "Choose the other family.", false); return; }
+    try { await api.askBranch(await fresh(), b); f.reset(); asked("fm-branch-msg", "Asked. The branch is added once the head of the other family approves it.", true); }
     catch (x) { asked("fm-branch-msg", x.code === "23505" ? "That branch has already been asked for." : "It could not be sent. Check the other tree's name.", false); }
+  });
+  async function loadAgentAccess() {
+    // agent access permissions (admin only): agents may not approve family requests unless this is switched on
+    const box = $("fm-agent-approval");
+    show("fm-agents", true);
+    try { box.checked = await api.agentApproval(await fresh()); } catch (_) { box.checked = false; }
+  }
+  $("fm-agent-approval").addEventListener("change", async (e) => {
+    try { await api.setAgentApproval(await fresh(), e.target.checked); say("fm-agents-msg", e.target.checked ? "Agents may now approve family requests." : "Only a person approves family requests.", "good"); }
+    catch (x) { e.target.checked = !e.target.checked; say("fm-agents-msg", x.message || "It could not be saved.", "bad"); }
   });
   async function loadTreeAsks() {
     const box = $("fm-tree-asks");
@@ -590,8 +628,8 @@
     let a;
     try { a = await api.treeAsks(await fresh()); } catch (_) { return; }
     const rows = [];
-    for (const t of a.trees || []) if (isAdmin()) rows.push([`New tree: ${t.title} (${t.slug}), asked by ${t.requested_by}`, (d) => api.treeReview(session, "tree", t.slug, d)]);
-    for (const j of a.joins || []) if (j.email !== session.email) rows.push([`${j.email} asks to join ${j.tree}`, (d) => api.joinReview(session, j.tree, j.email, d)]);
+    for (const t of a.trees || []) if (isAdmin()) rows.push([`New family: ${t.title} (${t.slug}), asked by ${t.requested_by}`, (d) => api.treeReview(session, "tree", t.slug, d)]);
+    for (const j of a.joins || []) if (j.email !== session.email) rows.push([`${j.email} asks for access to the ${j.tree} family`, (d) => api.treeReview(session, "join", `${j.tree}/${j.email}`, d)]);
     for (const b of a.branches || []) if (b.requested_by !== session.email) rows.push([`Branch from ${b.tree_a} to ${b.tree_b} through ${b.person_ref}${b.note ? `: ${b.note}` : ""} (asked by ${b.requested_by})`, (d) => api.treeReview(session, "branch", b.id, d)]);
     show("fm-tree-review", rows.length > 0);
     for (const [text, act] of rows) {
