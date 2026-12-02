@@ -15,8 +15,19 @@
   const say = (id, text, kind) => { const el = $(id); if (!el) return; el.textContent = text || ""; el.className = `msg ${kind || ""}`; };
   const show = (id, on) => { const el = $(id); if (el) el.hidden = !on; };
   const el = (tag, props, ...kids) => { const n = document.createElement(tag); Object.assign(n, props || {}); for (const k of kids) if (k != null) n.append(k); return n; };
-  const store = window.sessionStorage;            // signed in for this tab only; closing it signs out
+  const store = window.sessionStorage;            // the working session of this tab
   const SKEY = "fm-acct-session";
+  // "use cookies to keep people signed in" (2026-12-02 08:18Z): a cookie on this device holds only what renews the
+  // sign-in (never the password): Secure, SameSite=Strict, this page's folder only, 30 days, renewed at each visit and
+  // cleared by Sign out. A page script sets it, so it cannot be HttpOnly; the page's CSP allows no other script.
+  const CKEY = "fm_keep", CDAYS = 30;
+  const cpath = location.pathname.replace(/[^/]*$/, "");
+  const cookie = {
+    get: () => { const m = document.cookie.split("; ").find((c) => c.startsWith(CKEY + "=")); if (!m) return null;
+                 try { return JSON.parse(decodeURIComponent(m.slice(CKEY.length + 1))); } catch (_) { return null; } },
+    set: (v) => { document.cookie = `${CKEY}=${encodeURIComponent(JSON.stringify(v))}; Max-Age=${CDAYS * 86400}; Path=${cpath}; Secure; SameSite=Strict`; },
+    clear: () => { document.cookie = `${CKEY}=; Max-Age=0; Path=${cpath}; Secure; SameSite=Strict`; },
+  };
 
   // ---- the adapter: one backend, the same few calls -------------------------------------------------------------
   const base = ds.url;
@@ -48,6 +59,13 @@
       return { ...s, token: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000 };
     },
     signOut: (s) => call("/auth/v1/logout", { method: "POST" }, s.token).catch(() => null),
+    // a password is an extra way in for an account that already exists; it never creates one
+    password: async (email, password) => {
+      const d = await call("/auth/v1/token?grant_type=password", { method: "POST", body: { email, password } });
+      return { token: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000, email };
+    },
+    setPassword: (s, password) => call("/auth/v1/user", { method: "PUT", body: { password } }, s.token),
+    recover: (email) => call("/auth/v1/recover", { method: "POST", body: { email } }),
     members: (s) => call("/rest/v1/fm_members?select=email,person_ref,role&order=email", {}, s.token),
     people: (s) => call("/rest/v1/fm_people?select=person_ref,name,living&order=name", {}, s.token),
     profile: async (s, ref) => (await call(`/rest/v1/fm_profiles?select=person_ref,fields,updated_at,updated_by&person_ref=eq.${enc(ref)}`, {}, s.token))[0] || null,
@@ -78,8 +96,17 @@
       const d = await call("/v1/auth/verify", { method: "POST", body: { email, code } });
       return { token: d.access_token, expires: Date.now() + (d.expires_in || 3600) * 1000, email };
     },
-    refresh: async () => { throw new Error("signed out"); },
+    refresh: async (s) => {
+      const d = await call("/v1/auth/refresh", { method: "POST", body: { refresh_token: s.refresh } });
+      return { ...s, token: d.access_token, refresh: d.refresh_token || s.refresh, expires: Date.now() + (d.expires_in || 3600) * 1000 };
+    },
     signOut: () => Promise.resolve(null),
+    password: async (email, password) => {
+      const d = await call("/v1/auth/password", { method: "POST", body: { email, password } });
+      return { token: d.access_token, refresh: d.refresh_token || "", expires: Date.now() + (d.expires_in || 3600) * 1000, email };
+    },
+    setPassword: (s, password) => call("/v1/auth/password", { method: "PUT", body: { password } }, s.token),
+    recover: (email) => call("/v1/auth/recover", { method: "POST", body: { email } }),
     members: (s) => call("/v1/members", {}, s.token),
     people: (s) => call("/v1/people", {}, s.token),
     profile: async (s, ref) => { try { return await call(`/v1/profiles/${enc(ref)}`, {}, s.token); } catch (e) { if (e.status === 404) return null; throw e; } },
@@ -105,12 +132,20 @@
   // ---- session --------------------------------------------------------------------------------------------------
   let session = null;
   try { session = JSON.parse(store.getItem(SKEY) || "null"); } catch (_) { session = null; }
-  const keep = (s) => { session = s; if (s) store.setItem(SKEY, JSON.stringify(s)); else store.removeItem(SKEY); };
+  let remember = !!cookie.get();
+  const keep = (s) => {
+    session = s;
+    if (s) store.setItem(SKEY, JSON.stringify(s)); else store.removeItem(SKEY);
+    if (s && remember && s.refresh) cookie.set({ r: s.refresh, e: s.email }); else if (!s || !remember) cookie.clear();
+  };
+  let recovering = false;      // came back from a "reset my password" email: choose the new password first
   // the emailed sign-in link comes back to this page with the session in the address's #fragment (never sent to a
   // server); take it and clear it from the address bar
   const frag = new URLSearchParams(location.hash.replace(/^#/, ""));
   if (frag.get("access_token")) {
     try {
+      recovering = frag.get("type") === "recovery";
+      if (store.getItem("fm-remember") !== "0") remember = true;     // the choice made on the sign-in form of this tab
       const claims = JSON.parse(atob(frag.get("access_token").split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
       keep({ token: frag.get("access_token"), refresh: frag.get("refresh_token") || "", email: String(claims.email || "").toLowerCase(),
              expires: Date.now() + Number(frag.get("expires_in") || 3600) * 1000 });
@@ -128,10 +163,38 @@
 
   // ---- sign in --------------------------------------------------------------------------------------------------
   const emailForm = $("fm-email-form"), codeForm = $("fm-code-form");
+  const pwForm = $("fm-pw-form");
+  const MINPW = 10;
+  const wantsKeep = () => { const on = $("fm-remember").checked; remember = on; store.setItem("fm-remember", on ? "1" : "0"); return on; };
+  pwForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!pwForm.reportValidity()) return;
+    const email = pwForm.elements.email.value.trim().toLowerCase();
+    wantsKeep();
+    say("fm-in-msg", "Checking…");
+    try { keep(await api.password(email, pwForm.elements.password.value)); pwForm.reset(); say("fm-in-msg", ""); await enter(); }
+    catch (_) { pwForm.elements.password.value = ""; say("fm-in-msg", "That email and password did not work. Try again, use the emailed link below, or reset your password.", "bad"); }
+  });
+  $("fm-forgot").addEventListener("click", async () => {
+    const email = pwForm.elements.email.value.trim().toLowerCase();
+    if (!email || !pwForm.elements.email.checkValidity()) { say("fm-in-msg", "Type your email first, then press Forgot password.", "bad"); pwForm.elements.email.focus(); return; }
+    wantsKeep();
+    try { await api.recover(email); } catch (_) { /* the same answer either way */ }
+    say("fm-in-msg", "If this email has an account, a link to choose a new password is on its way. Check the spam folder too.", "good");
+  });
+  $("fm-setpw-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    if (f.password.value.length < MINPW) { say("fm-setpw-msg", `Use at least ${MINPW} characters.`, "bad"); return; }
+    if (f.password.value !== f.again.value) { say("fm-setpw-msg", "The two passwords are not the same.", "bad"); return; }
+    try { await api.setPassword(await fresh(), f.password.value); e.target.reset(); recovering = false; say("fm-setpw-msg", "Your password is saved. You can sign in with it next time.", "good"); }
+    catch (x) { say("fm-setpw-msg", x.message || "It could not be saved. Please try again.", "bad"); }
+  });
   emailForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const email = emailForm.elements.email.value.trim().toLowerCase();
     if (!emailForm.reportValidity()) return;
+    wantsKeep();
     say("fm-in-msg", "Sending…");
     try { await api.sendCode(email); } catch (_) { /* the same answer either way: it does not say who is a member */ }
     codeForm.elements.email.value = email;
@@ -143,10 +206,10 @@
     const email = codeForm.elements.email.value, code = codeForm.elements.code.value.replace(/\s+/g, "");
     if (!/^[0-9]{6,10}$/.test(code)) { say("fm-in-msg", "The code is the number in the email.", "bad"); return; }
     say("fm-in-msg", "Checking…");
-    try { keep(await api.verify(email, code)); codeForm.reset(); await enter(); }
+    try { wantsKeep(); keep(await api.verify(email, code)); codeForm.reset(); await enter(); }
     catch (_) { say("fm-in-msg", "That code did not work. It may have expired: ask for a new one.", "bad"); }
   });
-  $("fm-out").addEventListener("click", async () => { if (session) await api.signOut(session); keep(null); location.reload(); });
+  $("fm-out").addEventListener("click", async () => { if (session) await api.signOut(session); remember = false; keep(null); cookie.clear(); store.removeItem("fm-remember"); location.reload(); });
 
   // ---- signed in ------------------------------------------------------------------------------------------------
   const prof = $("fm-profile");
@@ -172,8 +235,19 @@
     await loadTrees();
     if (me.person_ref) await openEditor(me.person_ref, "mine");
     else await registration();
-    await loadMine();
+    const mine = await loadMine();
+    // "once profile is built, only on the first open then load the family map page with the approved families"
+    // (2026-12-02 08:22Z): the profile builder leads only until a profile exists; after that the families lead and
+    // the profile waits behind "Edit my profile"
+    const built = !!me.person_ref && (Object.keys(approved).length > 0 || mine.some((r) => r.kind !== "claim"));
+    if (recovering) { $("fm-setpw").open = true; say("fm-setpw-msg", "Choose your new password.", "good"); $("fm-setpw").scrollIntoView({ block: "start" }); }
+    else if (built) familiesFirst();
   }
+  function familiesFirst() {
+    show("fm-edit", false); show("fm-edit-open", true);
+    $("fm-trees").scrollIntoView({ block: "start" });
+  }
+  $("fm-edit-open").addEventListener("click", async () => { await openEditor(me.person_ref, "mine"); $("fm-edit").scrollIntoView({ block: "start" }); });
 
   // ---- admin: every profile (red box) ---------------------------------------------------------------------------
   async function loadPeople(members) {
@@ -243,7 +317,7 @@
   let mode = "mine", pics = [], photo = "";
   async function openEditor(ref, how) {
     editing = ref; mode = how;
-    show("fm-start", false); show("fm-edit", true);
+    show("fm-start", false); show("fm-edit", true); show("fm-edit-open", false);
     const title = how === "add" ? "Add a new person" : how === "modify" ? `Suggest changes for ${nameOf(ref) || ref}` : "My profile";
     $("fm-edit-title").textContent = title;
     $("fm-ref").textContent = how === "add" ? "" : ` · ${ref}`;
@@ -349,18 +423,15 @@
     } catch (_) { say("fm-save-msg", "It could not be sent. Please try again.", "bad"); }
   });
 
-  // after a save, back to the Family Map (2026-12-02 06:32Z "log and send updates to jarvis and load the family map
-  // site"): the whole page (out of the pop-up too) goes to the map's home after a moment, unless "Stay here" is pressed
+  // after a save, the families again (2026-12-02 06:32Z "log and send updates to jarvis and load the family map"):
+  // the families open on this page, so the profile folds away after a moment, unless "Stay here" is pressed
   function backToSite(msgId) {
     const box = document.getElementById(msgId);
-    if (!box) return;
+    if (!box || !me || !me.person_ref) return;
     const stay = el("button", { type: "button", textContent: "Stay here" });
-    const note = el("span", { textContent: " Opening the Family Map… " });
+    const note = el("span", { textContent: " Opening your families… " });
     box.append(note, stay);
-    const timer = setTimeout(() => {
-      const home = new URL("../index.html", location.href).href;
-      try { (window.top || window).location.href = home; } catch (_) { location.href = home; }
-    }, 3000);
+    const timer = setTimeout(() => { note.remove(); stay.remove(); familiesFirst(); }, 3000);
     stay.addEventListener("click", () => { clearTimeout(timer); note.remove(); stay.remove(); });
   }
 
@@ -378,6 +449,7 @@
         el("span", { className: "muted", textContent: ` · ${new Date(r.submitted_at).toLocaleString()} · ${r.kind === "claim" ? "registration" : r.kind === "add" ? "new person" : r.person_ref} · ${Object.keys(r.fields || {}).map((k) => LABELS[k] || k).join(", ")}` }),
         r.review_note ? el("p", { textContent: r.review_note }) : null));
     }
+    return rows;
   }
 
   // ---- approvals and history (admin and heads of family) ---------------------------------------------------------
@@ -541,6 +613,7 @@
   async function loadTrees() {
     show("fm-trees", true);
     try { myTrees = (await api.myTrees(await fresh())) || []; } catch (_) { myTrees = []; }
+    if (store.getItem(TKEY) === null && myTrees.length) store.setItem(TKEY, JSON.stringify(myTrees.map((t) => t.slug)));   // first look: all of them open
     const list = $("fm-tree-list"), sel = chosen();
     list.replaceChildren();
     if (!myTrees.length) list.append(el("p", { className: "muted", textContent: "No family is open to you yet. Ask for access to your families below; each opens once it is approved." }));
@@ -647,5 +720,14 @@
     }
   }
 
-  if (session) enter(); else show("fm-signin", true);
+  // a new visit on a device that was asked to keep the sign-in: renew it from the cookie, no email or password needed
+  async function resume() {
+    const c = cookie.get();
+    if (!session && c && c.r) {
+      try { keep(await api.refresh({ refresh: c.r, email: String(c.e || "").toLowerCase(), token: "", expires: 0 })); }
+      catch (_) { remember = false; keep(null); cookie.clear(); }
+    }
+    if (session) await enter(); else show("fm-signin", true);
+  }
+  resume();
 })();
