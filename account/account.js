@@ -11,6 +11,9 @@
   const LABELS = JSON.parse(ds.labels);
   const REF_RE = /^[0-9A-Z]{4}-[0-9A-Z]{2,4}$/;
   const CONSENT = ds.consent || "FM-CONSENT Rev 1";   // the consent agreed to with the required tick box
+  // CAPTCHA (2026-12-06): with a Turnstile site key on the page, sign-up, sign-in and Forgot password each carry a fresh
+  // one-use check token, which the sign-in service verifies (Supabase Attack Protection) before it does anything
+  const CAPTCHA = ds.captcha || "";
   const $ = (id) => document.getElementById(id);
   const say = (id, text, kind) => { const el = $(id); if (!el) return; el.textContent = text || ""; el.className = `msg ${kind || ""}`; };
   const show = (id, on) => { const el = $(id); if (el) el.hidden = !on; };
@@ -45,14 +48,15 @@
     return data;
   }
   const enc = encodeURIComponent;
+  const gotrue = (captcha) => (captcha ? { gotrue_meta_security: { captcha_token: captcha } } : {});
   const minimal = { Prefer: "return=minimal" };
   const api = ds.provider === "supabase" ? {
     // create_user: the database's before-user-created hook lets in only emails that have been invited
     // "sign up and do not email a link" (2026-12-02 08:36Z): the account is made here with its password and signed in at
     // once. Only invited emails get one (the database refuses the rest). data: kept on the account (the consent tick box).
     // The password goes to the sign-in service only, which keeps a salted hash; it is never stored by this page.
-    signUp: async (email, password) => {
-      const d = await call("/auth/v1/signup", { method: "POST", body: { email, password, data: { consent: CONSENT, consent_at: new Date().toISOString() } } });
+    signUp: async (email, password, captcha) => {
+      const d = await call("/auth/v1/signup", { method: "POST", body: { email, password, data: { consent: CONSENT, consent_at: new Date().toISOString() }, ...gotrue(captcha) } });
       return d && d.access_token ? { token: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000, email } : null;
     },
     refresh: async (s) => {
@@ -61,12 +65,12 @@
     },
     signOut: (s) => call("/auth/v1/logout", { method: "POST" }, s.token).catch(() => null),
     // a password is an extra way in for an account that already exists; it never creates one
-    password: async (email, password) => {
-      const d = await call("/auth/v1/token?grant_type=password", { method: "POST", body: { email, password } });
+    password: async (email, password, captcha) => {
+      const d = await call("/auth/v1/token?grant_type=password", { method: "POST", body: { email, password, ...gotrue(captcha) } });
       return { token: d.access_token, refresh: d.refresh_token, expires: Date.now() + (d.expires_in || 3600) * 1000, email };
     },
     setPassword: (s, password) => call("/auth/v1/user", { method: "PUT", body: { password } }, s.token),
-    recover: (email) => call("/auth/v1/recover", { method: "POST", body: { email } }),
+    recover: (email, captcha) => call("/auth/v1/recover", { method: "POST", body: { email, ...gotrue(captcha) } }),
     members: (s) => call("/rest/v1/fm_members?select=email,person_ref,role&order=email", {}, s.token),
     people: (s) => call("/rest/v1/fm_people?select=person_ref,name,living&order=name", {}, s.token),
     profile: async (s, ref) => (await call(`/rest/v1/fm_profiles?select=person_ref,fields,updated_at,updated_by&person_ref=eq.${enc(ref)}`, {}, s.token))[0] || null,
@@ -96,8 +100,8 @@
     setLiveReady: (s) => call("/rest/v1/fm_settings?key=eq.live_ready", { method: "PATCH", body: { value: true }, headers: minimal }, s.token),
     setAgentApproval: (s, on) => call("/rest/v1/fm_settings?key=eq.agent_approval", { method: "PATCH", body: { value: !!on }, headers: minimal }, s.token),
   } : {
-    signUp: async (email, password) => {
-      const d = await call("/v1/auth/signup", { method: "POST", body: { email, password, consent: CONSENT } });
+    signUp: async (email, password, captcha) => {
+      const d = await call("/v1/auth/signup", { method: "POST", body: { email, password, consent: CONSENT, ...(captcha ? { captcha_token: captcha } : {}) } });
       return d && d.access_token ? { token: d.access_token, refresh: d.refresh_token || "", expires: Date.now() + (d.expires_in || 3600) * 1000, email } : null;
     },
     refresh: async (s) => {
@@ -105,12 +109,12 @@
       return { ...s, token: d.access_token, refresh: d.refresh_token || s.refresh, expires: Date.now() + (d.expires_in || 3600) * 1000 };
     },
     signOut: () => Promise.resolve(null),
-    password: async (email, password) => {
-      const d = await call("/v1/auth/password", { method: "POST", body: { email, password } });
+    password: async (email, password, captcha) => {
+      const d = await call("/v1/auth/password", { method: "POST", body: { email, password, ...(captcha ? { captcha_token: captcha } : {}) } });
       return { token: d.access_token, refresh: d.refresh_token || "", expires: Date.now() + (d.expires_in || 3600) * 1000, email };
     },
     setPassword: (s, password) => call("/v1/auth/password", { method: "PUT", body: { password } }, s.token),
-    recover: (email) => call("/v1/auth/recover", { method: "POST", body: { email } }),
+    recover: (email, captcha) => call("/v1/auth/recover", { method: "POST", body: { email, ...(captcha ? { captcha_token: captcha } : {}) } }),
     members: (s) => call("/v1/members", {}, s.token),
     people: (s) => call("/v1/people", {}, s.token),
     profile: async (s, ref) => { try { return await call(`/v1/profiles/${enc(ref)}`, {}, s.token); } catch (e) { if (e.status === 404) return null; throw e; } },
@@ -215,21 +219,43 @@
     form.addEventListener("input", check); form.addEventListener("change", check); form.addEventListener("reset", () => setTimeout(check, 0));
     check();
   }
+  // ---- CAPTCHA: one Cloudflare Turnstile widget in each form; a token is used once, then the widget is reset ---------
+  const checks = { in: { id: null, token: "" }, up: { id: null, token: "" } };
+  function startCaptcha(tries) {
+    if (!CAPTCHA) return;
+    if (!window.turnstile) { if (tries < 100) setTimeout(() => startCaptcha(tries + 1), 200); return; }
+    for (const [k, box] of [["in", "fm-captcha-in"], ["up", "fm-captcha-up"]]) {
+      const c = checks[k], el = $(box);
+      if (!el || c.id !== null) continue;
+      el.hidden = false;
+      c.id = window.turnstile.render(el, { sitekey: CAPTCHA, action: k === "up" ? "signup" : "signin",
+        callback: (t) => { c.token = t; }, "expired-callback": () => { c.token = ""; }, "error-callback": () => { c.token = ""; } });
+    }
+  }
+  // the token for one call (or "" when the page has no CAPTCHA); null: the check is not done yet
+  function captchaToken(k) { if (!CAPTCHA) return ""; return checks[k].token || null; }
+  function captchaUsed(k) { const c = checks[k]; c.token = ""; if (CAPTCHA && window.turnstile && c.id !== null) window.turnstile.reset(c.id); }
+  startCaptcha(0);
   const wantsKeep = () => { const on = $("fm-remember").checked; remember = on; store.setItem("fm-remember", on ? "1" : "0"); return on; };
   pwForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!pwForm.reportValidity()) return;
     const email = pwForm.elements.email.value.trim().toLowerCase();
+    const human = captchaToken("in");
+    if (human === null) { say("fm-in-msg", "Please finish the check above first.", "bad"); return; }
     wantsKeep();
     say("fm-in-msg", "Checking…");
-    try { keep(await api.password(email, pwForm.elements.password.value)); pwForm.reset(); say("fm-in-msg", ""); await enter(); }
-    catch (_) { pwForm.elements.password.value = ""; say("fm-in-msg", "That email and password did not work. Try again, or use Forgot password.", "bad"); }
+    try { keep(await api.password(email, pwForm.elements.password.value, human)); pwForm.reset(); say("fm-in-msg", ""); await enter(); }
+    catch (x) { pwForm.elements.password.value = ""; say("fm-in-msg", x.status === 429 ? "Too many tries from here. Please wait a few minutes, then try again." : "That email and password did not work. Try again, or use Forgot password.", "bad"); }
+    finally { captchaUsed("in"); }
   });
   $("fm-forgot").addEventListener("click", async () => {
     const email = pwForm.elements.email.value.trim().toLowerCase();
     if (!email || !pwForm.elements.email.checkValidity()) { say("fm-in-msg", "Type your email first, then press Forgot password.", "bad"); pwForm.elements.email.focus(); return; }
+    const human = captchaToken("in");
+    if (human === null) { say("fm-in-msg", "Please finish the check above first, then press Forgot password.", "bad"); return; }
     wantsKeep();
-    try { await api.recover(email); } catch (_) { /* the same answer either way */ }
+    try { await api.recover(email, human); } catch (_) { /* the same answer either way */ } finally { captchaUsed("in"); }
     say("fm-in-msg", "If this email has an account, a link to choose a new password is on its way. Check the spam folder too.", "good");
   });
   $("fm-setpw-form").addEventListener("submit", async (e) => {
@@ -252,17 +278,22 @@
     if (bad.length) { say("fm-up-msg", `The password still needs: ${bad.join("; ")}.`, "bad"); return; }
     if (f.password.value !== f.again.value) { say("fm-up-msg", "The two passwords are not the same.", "bad"); return; }
     if (!f.consent.checked) { say("fm-up-msg", "Please tick the box to agree first.", "bad"); return; }
+    const human = captchaToken("up");
+    if (human === null) { say("fm-up-msg", "Please finish the check above the Sign up button first.", "bad"); return; }
     wantsKeep();
     say("fm-up-msg", "Creating your account…");
     let made = null;
-    try { made = await api.signUp(email, f.password.value); }
+    try { made = await api.signUp(email, f.password.value, human); }
     catch (x) {
+      captchaUsed("up");
       f.password.value = ""; f.again.value = ""; emailForm.dispatchEvent(new Event("input"));
       const weak = /weak|password/i.test(`${x.code || ""} ${x.message || ""}`);
+      if (x.status === 429) { say("fm-up-msg", "Too many tries from here. Please wait a few minutes, then try again.", "bad"); return; }
       say("fm-up-msg", weak ? "That password was not accepted. Please choose a stronger one."
         : "This account could not be created. Sign-up is for emails that have been invited: ask the family member who invited you. If you already have an account, sign in above or use Forgot password.", "bad");
       return;
     }
+    captchaUsed("up");
     emailForm.reset();
     // signed in straight away, then on to the Family Map view (2026-12-02 08:36Z "push the family map page after authentication")
     if (made) { keep(made); say("fm-up-msg", ""); await enter(); $("fm-trees").scrollIntoView({ block: "start" }); return; }
