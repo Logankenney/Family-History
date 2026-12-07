@@ -80,6 +80,11 @@
     invite: (s, email) => call("/rest/v1/fm_members", { method: "POST", body: [{ email }], headers: minimal }, s.token),
     link: (s, m) => call("/rest/v1/fm_members", { method: "POST", body: [m], headers: { Prefer: "resolution=merge-duplicates,return=minimal" } }, s.token),
     upload: (s, path, file) => call(`/storage/v1/object/fm-pictures/${path}`, { method: "POST", raw: file, headers: { "Content-Type": file.type } }, s.token),
+    // the picture inbox: anyone, signed in or a guest (token null), sends a picture; held until approved
+    inboxSend: (token, row, file) => call("/rest/v1/fm_picture_inbox", { method: "POST", body: [row], headers: minimal }, token)
+      .then(() => call(`/storage/v1/object/fm-pictures/${row.path}`, { method: "POST", raw: file, headers: { "Content-Type": file.type } }, token)),
+    inbox: (s) => call("/rest/v1/fm_picture_inbox?select=*&status=eq.pending&order=id&limit=100", {}, s.token),
+    inboxReview: (s, id, decision) => call("/rest/v1/rpc/fm_picture_review", { method: "POST", body: { inbox_id: id, decision } }, s.token),
     picture: (s, path) => call(`/storage/v1/object/authenticated/fm-pictures/${path}`, { blob: true }, s.token),
     myTrees: (s) => call("/rest/v1/rpc/fm_my_trees", { method: "POST", body: {} }, s.token),
     treeDocs: (s, slugs) => call(`/rest/v1/fm_tree_docs?select=tree,doc&tree=in.(${slugs.map(enc).join(",")})`, {}, s.token),
@@ -99,6 +104,8 @@
     previewStatus: (s) => call("/rest/v1/rpc/fm_preview_status", { method: "POST", body: {} }, s.token),
     setLiveReady: (s) => call("/rest/v1/fm_settings?key=eq.live_ready", { method: "PATCH", body: { value: true }, headers: minimal }, s.token),
     setAgentApproval: (s, on) => call("/rest/v1/fm_settings?key=eq.agent_approval", { method: "PATCH", body: { value: !!on }, headers: minimal }, s.token),
+    guestPictures: async (s) => { const r = await call("/rest/v1/fm_settings?select=value&key=eq.guest_pictures", {}, s.token); return !(r && r[0] && r[0].value === false); },
+    setGuestPictures: (s, on) => call("/rest/v1/fm_settings?key=eq.guest_pictures", { method: "PATCH", body: { value: !!on }, headers: minimal }, s.token),
   } : {
     signUp: async (email, password, captcha) => {
       const d = await call("/v1/auth/signup", { method: "POST", body: { email, password, consent: CONSENT, ...(captcha ? { captcha_token: captcha } : {}) } });
@@ -124,6 +131,10 @@
     invite: (s, email) => call("/v1/members", { method: "POST", body: { email } }, s.token),
     link: (s, m) => call("/v1/members", { method: "POST", body: m }, s.token),
     upload: (s, path, file) => call(`/v1/pictures/${path}`, { method: "PUT", raw: file, headers: { "Content-Type": file.type } }, s.token),
+    inboxSend: (token, row, file) => call(`/v1/inbox/${row.path.split("/").slice(1).join("/")}?${new URLSearchParams({ from_name: row.from_name, relationship: row.relationship, caption: row.caption })}`,
+      { method: "PUT", raw: file, headers: { "Content-Type": file.type } }, token),
+    inbox: (s) => call("/v1/inbox", {}, s.token),
+    inboxReview: (s, id, decision) => call(`/v1/inbox/${enc(id)}/review`, { method: "POST", body: { decision } }, s.token),
     picture: (s, path) => call(`/v1/pictures/${path}`, { blob: true }, s.token),
     myTrees: (s) => call("/v1/trees", {}, s.token),
     treeDocs: (s, slugs) => call(`/v1/trees/docs?trees=${slugs.map(enc).join(",")}`, {}, s.token),
@@ -138,6 +149,8 @@
     previewStatus: (s) => call("/v1/preview/status", {}, s.token),
     setLiveReady: (s) => call("/v1/settings/live_ready", { method: "PUT", body: { value: true } }, s.token),
     setAgentApproval: (s, on) => call("/v1/settings/agent_approval", { method: "PUT", body: { value: !!on } }, s.token),
+    guestPictures: async (s) => (await call("/v1/settings/guest_pictures", {}, s.token)).value !== false,
+    setGuestPictures: (s, on) => call("/v1/settings/guest_pictures", { method: "PUT", body: { value: !!on } }, s.token),
   };
 
   // ---- session --------------------------------------------------------------------------------------------------
@@ -158,6 +171,15 @@
   if (frag.get("preview")) {
     store.setItem(PKEY, frag.get("preview").slice(0, 200));
     frag.delete("preview");
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  // "Add Pictures" on a person page (2026-12-07) comes here as #pictures=<person id>: kept for this tab
+  // until the person signs in, then that profile's pictures open (admin, or the person's own profile)
+  const XKEY = "fm-add-pictures";
+  if (REF_RE.test(String(frag.get("pictures") || "").toUpperCase())) {
+    store.setItem(XKEY, String(frag.get("pictures")).toUpperCase());
+    store.setItem(XKEY + "-name", String(frag.get("name") || "").slice(0, 120));
+    frag.delete("pictures");
     history.replaceState(null, "", location.pathname + location.search);
   }
   if (frag.get("access_token")) {
@@ -322,7 +344,7 @@
     show("fm-admin", isAdmin());
     show("fm-review", isReviewer());
     if (isAdmin()) await loadPeople(rows);
-    if (isReviewer()) await loadQueue();
+    if (isReviewer()) { await loadQueue(); await loadInbox(); }
     await loadTrees();
     if (me.person_ref) await openEditor(me.person_ref, "mine");
     else await registration();
@@ -331,9 +353,85 @@
     // (2026-12-02 08:22Z): the profile builder leads only until a profile exists; after that the families lead and
     // the profile waits behind "Edit my profile"
     const built = !!me.person_ref && (Object.keys(approved).length > 0 || mine.some((r) => r.kind !== "claim"));
+    if (!recovering && await addPictures()) return;
     if (recovering) { $("fm-setpw").open = true; say("fm-setpw-msg", "Choose your new password.", "good"); $("fm-setpw").scrollIntoView({ block: "start" }); }
     else if (built) familiesFirst();
   }
+  // "Add Pictures" from a person page: the admin adds pictures to anyone's profile, a relative to their own; each
+  // picture still counts only once the change is approved (the storage rules allow nothing more)
+  async function addPictures() {
+    const ref = store.getItem(XKEY);
+    if (!ref) return false;
+    if (ref === me.person_ref || isAdmin()) {
+      store.removeItem(XKEY);
+      await openEditor(ref, ref === me.person_ref ? "mine" : "modify");
+    } else {   // any other family member: the picture inbox, approved by the admin or a head of family
+      guestPictures(true);
+      return true;
+    }
+    $("fm-pics-set").scrollIntoView({ block: "start" });
+    $("fm-upload").focus();
+    return true;
+  }
+  // ---- the picture inbox: "Add Pictures" from a person page, by any family member or a guest (2026-12-07) ------------
+  // Everything sent here waits, private, until the admin or a head of family approves it.
+  function guestPictures(signedIn) {
+    const ref = store.getItem(XKEY);
+    if (!ref) return false;
+    $("fm-gp-name").textContent = store.getItem(XKEY + "-name") || ref;
+    $("fm-gp-ref").textContent = ` · ${ref}`;
+    show("fm-gp-guest", !signedIn);
+    $("fm-gp-form").elements.from_name.required = !signedIn;
+    show("fm-guest-pics", true);
+    $("fm-guest-pics").scrollIntoView({ block: "start" });
+    return true;
+  }
+  $("fm-gp-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target.elements, ref = store.getItem(XKEY);
+    if (!ref || !e.target.reportValidity()) return;
+    const files = [...f.files.files];
+    if (!files.length) { say("fm-gp-msg", "Choose at least one picture.", "bad"); return; }
+    let sent = 0;
+    for (const file of files) {
+      const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[file.type];
+      if (!ext) { say("fm-gp-msg", `${file.name}: pictures must be JPG, PNG or WEBP.`, "bad"); continue; }
+      if (file.size > Number(ds.maxpic)) { say("fm-gp-msg", `${file.name}: each picture can be up to 5 MB.`, "bad"); continue; }
+      say("fm-gp-msg", `Sending ${file.name}…`);
+      const row = { person_ref: ref, path: `inbox/${ref}/${crypto.randomUUID()}.${ext}`, from_name: f.from_name.value.trim(),
+                    relationship: f.relationship.value.trim(), caption: f.caption.value.trim() };
+      try { await api.inboxSend(session ? await fresh() : null, row, file); sent++; }
+      catch (x) { say("fm-gp-msg", `${file.name} was not sent: ${x.message || "please try again later"}.`, "bad"); return; }
+    }
+    if (sent) {
+      e.target.reset();
+      say("fm-gp-msg", `Thank you. ${sent === 1 ? "Your picture was" : `${sent} pictures were`} sent. They stay private until the family approves them.`, "good");
+    }
+  });
+  $("fm-gp-done").addEventListener("click", () => { store.removeItem(XKEY); store.removeItem(XKEY + "-name"); show("fm-guest-pics", false); });
+
+  async function loadInbox() {
+    const box = $("fm-inbox");
+    let rows = [];
+    try { rows = (await api.inbox(await fresh())) || []; } catch (_) { rows = []; }
+    box.replaceChildren(el("p", { className: "msg", textContent: rows.length ? `${rows.length} waiting.` : "No pictures waiting." }));
+    for (const r of rows) {
+      const img = el("img", { alt: r.caption || "Picture" });
+      const out = el("span", { className: "msg" });
+      const yes = el("button", { type: "button", textContent: "Approve" }), no = el("button", { type: "button", className: "plain", textContent: "Reject" });
+      const go = async (d) => { try { await api.inboxReview(await fresh(), r.id, d); out.textContent = d === "approved" ? "Approved: added to their pictures." : "Rejected."; out.className = "msg good"; yes.disabled = no.disabled = true; }
+                               catch (x) { out.textContent = x.message || "It could not be saved."; out.className = "msg bad"; } };
+      yes.addEventListener("click", () => go("approved"));
+      no.addEventListener("click", () => go("rejected"));
+      const who = r.guest ? `Guest: ${r.from_name || "no name given"}` : (r.from_name ? `${r.from_name} (${r.submitted_by})` : r.submitted_by);
+      box.append(el("div", { className: "card inbox" }, el("div", { className: "pic" }, img),
+        el("div", {}, el("p", {}, el("b", { textContent: `${nameOf(r.person_ref) || r.person_ref} · ${r.person_ref}` })),
+          el("p", { textContent: `From ${who}${r.relationship ? `, ${r.relationship}` : ""} · ${new Date(r.submitted_at).toLocaleString()}` }),
+          r.caption ? el("p", { textContent: r.caption }) : null, el("div", { className: "row" }, yes, no, out))));
+      showPicture(r.path, img);
+    }
+  }
+
   function familiesFirst() {
     show("fm-edit", false); show("fm-edit-open", true);
     $("fm-trees").scrollIntoView({ block: "start" });
@@ -601,7 +699,7 @@
       box.append(editCard(r, cur, el("div", { className: "row" }, target, note, yes, no, out)));
     }
   }
-  $("fm-queue-reload").addEventListener("click", loadQueue);
+  $("fm-queue-reload").addEventListener("click", async () => { await loadQueue(); await loadInbox(); });
   async function showHistory(ref, box) {
     let rows = [];
     try { rows = await api.edits(await fresh(), { ref }); } catch (_) { rows = []; }
@@ -785,6 +883,7 @@
     const box = $("fm-agent-approval");
     show("fm-agents", true);
     try { box.checked = await api.agentApproval(await fresh()); } catch (_) { box.checked = false; }
+    try { $("fm-guest-pictures").checked = await api.guestPictures(await fresh()); } catch (_) { $("fm-guest-pictures").checked = true; }
     await loadPreviewStatus();
   }
   async function loadPreviewStatus() {
@@ -806,6 +905,10 @@
     catch (x) { say("fm-agents-msg", x.message || "It could not be saved.", "bad"); }
     b.dataset.sure = ""; b.textContent = "Confirm live and ready";
     await loadPreviewStatus();
+  });
+  $("fm-guest-pictures").addEventListener("change", async (e) => {
+    try { await api.setGuestPictures(await fresh(), e.target.checked); say("fm-agents-msg", e.target.checked ? "Guests can send pictures again (held for approval)." : "Only signed-in family members can send pictures now.", "good"); }
+    catch (x) { e.target.checked = !e.target.checked; say("fm-agents-msg", x.message || "It could not be saved.", "bad"); }
   });
   $("fm-agent-approval").addEventListener("change", async (e) => {
     try { await api.setAgentApproval(await fresh(), e.target.checked); say("fm-agents-msg", e.target.checked ? "Agents may now approve family requests." : "Only a person approves family requests.", "good"); }
@@ -841,7 +944,7 @@
     }
     if (session) await enter();
     else if (store.getItem(PKEY)) await previewMode(store.getItem(PKEY));
-    else show("fm-signin", true);
+    else { show("fm-signin", true); guestPictures(false); }
   }
   // owner 2026-12-02 09:14Z: until the owner confirms "live and ready", the preview link opens every family, read only,
   // with no sign-in (for the owner and the AI agents testing the site). Nothing here can save or approve anything.
