@@ -156,6 +156,14 @@
     frag.delete("preview");
     history.replaceState(null, "", location.pathname + location.search);
   }
+  // "Add Pictures" on a person page (2026-12-07) comes here as #pictures=<person id>: kept for this tab
+  // until the person signs in, then that profile's pictures open (admin, or the person's own profile)
+  const XKEY = "fm-add-pictures";
+  if (REF_RE.test(String(frag.get("pictures") || "").toUpperCase())) {
+    store.setItem(XKEY, String(frag.get("pictures")).toUpperCase());
+    frag.delete("pictures");
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   if (frag.get("access_token")) {
     try {
       recovering = frag.get("type") === "recovery";
@@ -300,8 +308,25 @@
     // (2026-12-02 08:22Z): the profile builder leads only until a profile exists; after that the families lead and
     // the profile waits behind "Edit my profile"
     const built = !!me.person_ref && (Object.keys(approved).length > 0 || mine.some((r) => r.kind !== "claim"));
+    if (!recovering && await addPictures()) return;
     if (recovering) { $("fm-setpw").open = true; say("fm-setpw-msg", "Choose your new password.", "good"); $("fm-setpw").scrollIntoView({ block: "start" }); }
     else if (built) familiesFirst();
+  }
+  // "Add Pictures" from a person page: the admin adds pictures to anyone's profile, a relative to their own; each
+  // picture still counts only once the change is approved (the storage rules allow nothing more)
+  async function addPictures() {
+    const ref = store.getItem(XKEY);
+    if (!ref) return false;
+    store.removeItem(XKEY);
+    if (ref === me.person_ref) await openEditor(ref, "mine");
+    else if (isAdmin()) await openEditor(ref, "modify");
+    else {
+      say("fm-pics-msg", "Pictures for this person are added by the Family Map admin for now. Email them to the admin, or add pictures of yourself in My profile.", "bad");
+      return false;
+    }
+    $("fm-pics-set").scrollIntoView({ block: "start" });
+    $("fm-upload").focus();
+    return true;
   }
   function familiesFirst() {
     show("fm-edit", false); show("fm-edit-open", true);
