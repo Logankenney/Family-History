@@ -14,7 +14,7 @@
 //   -> {width, height, card: {w, h}, boxes: {id: {x, y}}, lines: [[x1, y1, x2, y2]], toggles: [{id, x, y, n, open}]}
 "use strict";
 (function (root) {
-  const CARD_W = 136, CARD_H = 64, GAP = 14, SPOUSE_GAP = 18, VGAP = 64;
+  const CARD_W = 128, CARD_H = 58, GAP = 10, SPOUSE_GAP = 12, VGAP = 40;
   // Python's round(): halves go to the even number
   function round(v) {
     const f = Math.floor(v), d = v - f;
@@ -124,7 +124,7 @@
         if (who !== null) { top = y + CARD_H; mid = boxes[who].x + half(CARD_W); }
         else if (ms.length > 1) { top = y + half(CARD_H); mid = boxes[ms[0]].x + CARD_W + half(SPOUSE_GAP); }
         else { top = y + CARD_H; mid = boxes[ms[0]].x + half(CARD_W); }
-        const bar = y + CARD_H + half(VGAP) + (groups.size === 1 ? 0 : 8 * n - 4 * (groups.size - 1));
+        const bar = y + CARD_H + Math.floor(VGAP * 2 / 3) + (groups.size === 1 ? 0 : 8 * n - 4 * (groups.size - 1));
         const xs = ks.map(([, c]) => c).concat([mid]);
         lines.push([mid, top, mid, bar]);
         lines.push([Math.min(...xs), bar, Math.max(...xs), bar]);
@@ -196,7 +196,7 @@
     for (const t of L.toggles) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "tg"; b.dataset.t = t.id;
-      b.style.left = `${t.x}px`; b.style.top = `${t.y + 3}px`;
+      b.style.left = `${t.x}px`; b.style.top = `${t.y - 3}px`;
       b.setAttribute("aria-expanded", t.open ? "true" : "false");
       const what = t.n === 1 ? "child" : "children";
       b.textContent = t.open ? "− fold" : `+ ${t.n} more`;
@@ -210,7 +210,7 @@
       inner.append(b);
     }
     const ys = [...new Set(Object.values(L.boxes).map((b) => b.y))].sort((a, b) => a - b);
-    labels.replaceChildren(...ys.map((y, n) => { const d = document.createElement("div"); d.className = "glabel"; d.style.top = `${y + 2}px`; d.textContent = `Generation ${n + 1}`; return d; }));
+    labels.replaceChildren(...ys.map((y, n) => { const d = document.createElement("div"); d.className = "glabel"; d.style.top = `${y + 2}px`; d.textContent = `Gen ${n + 1}`; d.title = `Generation ${n + 1}`; return d; }));
     const after = anchor ? L.toggles.find((t) => t.id === anchor) : null;
     if (before && after) wrap.scrollLeft += after.x - before.x;
     if (after) { const b = inner.querySelector(`.tg[data-t="${anchor}"]`); if (b) b.focus({ preventScroll: true }); }

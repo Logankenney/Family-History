@@ -13,7 +13,7 @@ a { color: var(--accent); }
 .lines line { stroke: #b9a88f; stroke-width: 2; }
 .glabels { position: sticky; left: 0; width: 0; height: 0; z-index: 2; }
 .glabel { position: absolute; left: 0; white-space: nowrap; background: var(--bg); padding: 1px 6px; border-radius: 6px; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
-.tree .card { position: absolute; width: 136px; height: 64px; padding: 6px 4px; overflow: hidden; }
+.tree .card { position: absolute; width: 128px; height: 58px; padding: 3px 4px; overflow: hidden; }
 .tree .card b { font-size: 13px; line-height: 1.2; }
 .tree .card.direct { border-color: #e0b77f; background: #fbf1e2; box-shadow: 0 0 0 2px #e0b77f55; }
 .gen { margin: 18px 0; }
@@ -80,9 +80,9 @@ a.tc:hover { box-shadow: 0 2px 8px rgba(0,0,0,.18); }
 .treebar button { font: inherit; font-size: 15px; min-height: 40px; padding: 6px 14px; border-radius: 20px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; }
 .treebar button[aria-pressed=true] { background: var(--accent); color: #fff; }
 .tree .card[hidden] { display: none; }
-.tree .tg { position: absolute; transform: translate(-50%, 0); z-index: 1; min-width: 44px; height: 26px; padding: 0 10px; font: bold 13px/24px Georgia, serif; white-space: nowrap;
-  border-radius: 13px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
-.tree .tg::before { content: ""; position: absolute; inset: -9px -4px; }
+.tree .tg { position: absolute; transform: translate(-50%, 0); z-index: 1; min-width: 44px; height: 22px; padding: 0 9px; font: bold 12px/20px Georgia, serif; white-space: nowrap;
+  border-radius: 11px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+.tree .tg::before { content: ""; position: absolute; inset: -11px -4px; }
 .tree .tg[aria-expanded=true] { background: var(--card); color: var(--accent); }
 .tree .tg:focus-visible, .treebar button:focus-visible, a.card:focus-visible { outline: 3px solid #1d4f91; outline-offset: 2px; }
 .tree .card.fresh { animation: fm-fresh .5s ease-out; }
