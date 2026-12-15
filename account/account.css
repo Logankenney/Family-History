@@ -1,14 +1,56 @@
-.acct { max-width: 860px; }
+.acct { max-width: 860px; font-size: 17px; }
+.acct .lead { font-size: 18px; }
+.acct .notice { border: 1px solid var(--line); border-left: 6px solid var(--accent); border-radius: 10px; background: var(--card); padding: 10px 14px; margin: 14px 0; }
+.acct .notice.bad { border-left-color: #8a1c1c; }
+.acct .notice.good { border-left-color: #2f6a2f; }
+.acct .notice[hidden], .acct .steps[hidden], .acct .choose[hidden] { display: none; }
+.acct .choose { display: flex; gap: 8px; margin: 16px 0 0; }
+.acct .choose button { flex: 1 1 0; background: #efe8dc; color: var(--ink); border-color: var(--line); border-radius: 10px 10px 0 0; font-weight: bold; }
+.acct .choose button[aria-selected=true] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.acct .steps { list-style: none; margin: 14px 0; padding: 0; counter-reset: fm-step; }
+.acct .steps li { counter-increment: fm-step; position: relative; margin: 0 0 8px; padding: 10px 12px 10px 58px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); min-height: 56px; }
+.acct .steps li::before { content: counter(fm-step); position: absolute; left: 12px; top: 10px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); color: var(--muted); font-weight: bold; text-align: center; line-height: 31px; background: #fff; }
+.acct .steps li.done::before { content: "\2713"; background: #2f6a2f; border-color: #2f6a2f; color: #fff; }
+.acct .steps li.wait::before { content: "\2026"; background: #fbf1e2; border-color: #c98a2b; color: #7a4c0c; }
+.acct .steps li.now { border-color: var(--accent); box-shadow: 0 0 0 2px #8a5a2b33; }
+.acct .steps li.now::before { border-color: var(--accent); color: var(--accent); }
+.acct .steps b { display: block; }
+.acct .steps span { display: block; color: var(--muted); font-size: 15px; }
+.acct .steps button.link { font-size: 15px; }
+.acct .todo { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 0; }
+.acct .todo button { background: #fff; color: var(--accent); }
+.acct .todo button b { display: inline-block; min-width: 1.6em; margin-right: 6px; padding: 0 6px; border-radius: 12px; background: var(--accent); color: #fff; }
+.acct .pill { display: inline-block; font-size: 14px; font-weight: bold; padding: 2px 10px; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
+.acct .pill.pending, .acct .pill.checked { border-color: #c98a2b; color: #7a4c0c; background: #fbf1e2; }
+.acct .pill.approved { border-color: #2f6a2f; color: #2f6a2f; background: #f1f8f1; }
+.acct .pill.rejected { border-color: #8a1c1c; color: #8a1c1c; background: #fff6f4; }
+.acct .showpw { display: block; margin: -4px 0 10px; font-size: 15px; }
+.acct .pw-rules li::marker { content: "\25CB  "; }
+.acct :focus-visible { outline: 3px solid #1d4f91; outline-offset: 2px; }
+.acct input[type=checkbox], .acct input[type=radio] { width: 20px; height: 20px; vertical-align: -3px; margin-right: 4px; accent-color: var(--accent); }
+.acct label.tick { padding: 6px 0; }
+@media (max-width: 560px) {
+  .acct fieldset { padding: 10px 12px; margin: 14px 0; }
+  .acct dl.view { grid-template-columns: 1fr; gap: 0; }
+  .acct dl.view dd { margin: 0 0 8px; }
+  .acct .row > button, .acct p > button[type=submit], .acct .row > select, .acct .row > input { flex: 1 1 100%; width: 100%; }
+  .acct p > button[type=submit] { display: block; }
+  .acct .card.inbox { flex-direction: column; }
+  .acct table.diff td { display: block; border-top: 0; padding: 0 6px; }
+  .acct table.diff td:first-child { border-top: 1px dashed var(--line); padding-top: 6px; font-weight: bold; }
+  .acct table.diff td:nth-child(2)::before { content: "Now: "; color: var(--muted); }
+  .acct table.diff td:nth-child(3)::before { content: "Change to: "; color: var(--muted); }
+}
 .acct .captcha { margin: .6em 0; min-height: 65px; }
 .acct h1 { font-size: 28px; margin: 8px 0 4px; }
 .acct h2 { font-size: 20px; margin: 22px 0 6px; }
 .acct fieldset { border: 1px solid var(--line); border-radius: 12px; background: var(--card); margin: 18px 0; padding: 12px 16px; }
 .acct legend { font-weight: bold; padding: 0 6px; }
 .acct label.f { display: block; margin: 10px 0; }
-.acct label.f span { display: block; font-size: 14px; color: var(--muted); }
-.acct input[type=text], .acct input[type=email], .acct input[type=password], .acct input[type=url], .acct select, .acct textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; box-sizing: border-box; }
+.acct label.f span { display: block; font-size: 15px; color: #574f45; }
+.acct input[type=text], .acct input[type=email], .acct input[type=password], .acct input[type=url], .acct select, .acct textarea { width: 100%; font: inherit; min-height: 46px; padding: 8px 10px; border: 1px solid #a39581; border-radius: 8px; background: #fff; box-sizing: border-box; }
 .acct textarea { min-height: 70px; }
-.acct button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+.acct button { font: inherit; min-height: 46px; padding: 8px 18px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
 .acct button.plain { background: transparent; color: var(--accent); }
 .acct button:disabled { opacity: .45; cursor: default; }
 .acct .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -44,6 +86,10 @@
 .acct ul.tree-lines, .acct ul.tree-lines ul { list-style: none; padding-left: 18px; margin: 4px 0; border-left: 1px dashed var(--line); }
 .acct ul.tree-lines { border-left: 0; padding-left: 0; }
 .acct details { margin: 10px 0; }
-.acct button.link { background: none; border: 0; padding: 0; color: var(--accent); font-weight: bold; text-decoration: underline; cursor: pointer; }
+.acct button.more { min-height: 30px; padding: 2px 12px; margin: 2px 0 2px 6px; font-size: 14px; font-weight: bold; border-radius: 15px; }
+.acct button.more[aria-expanded=true] { background: #fff; color: var(--accent); }
+.acct ul.tree-lines li { padding: 3px 0; }
+.acct img.missing { display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--muted); background: #f3eee6; }
+.acct button.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); font-weight: bold; text-decoration: underline; cursor: pointer; }
 .acct .card h4 { margin: 12px 0 2px; font-size: 15px; }
 .acct summary { cursor: pointer; color: var(--accent); }

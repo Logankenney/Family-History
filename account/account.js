@@ -38,15 +38,21 @@
     const headers = { ...(opts.raw ? {} : { "Content-Type": "application/json" }), ...(opts.headers || {}) };
     if (ds.provider === "supabase") headers.apikey = ds.key;
     if (token) headers.Authorization = `Bearer ${token}`;
-    const r = await fetch(base + path, { method: opts.method || "GET", headers, credentials: "omit", referrerPolicy: "no-referrer",
-      body: opts.raw ? opts.raw : (opts.body === undefined ? undefined : JSON.stringify(opts.body)) });
+    let r;
+    try {
+      r = await fetch(base + path, { method: opts.method || "GET", headers, credentials: "omit", referrerPolicy: "no-referrer",
+        body: opts.raw ? opts.raw : (opts.body === undefined ? undefined : JSON.stringify(opts.body)) });
+    } catch (_) { const e = new Error("the sign-in service did not answer"); e.down = true; throw e; }   // no connection, or the service is off
     if (opts.blob) { if (!r.ok) throw new Error(`error ${r.status}`); return r.blob(); }
     const text = await r.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
-    if (!r.ok) { const e = new Error((data && (data.msg || data.message || data.error_description)) || `error ${r.status}`); e.status = r.status; e.code = data && data.code; throw e; }
+    if (!r.ok) { const e = new Error((data && (data.msg || data.message || data.error_description)) || `error ${r.status}`); e.status = r.status; e.code = data && data.code; e.down = r.status >= 500; throw e; }
     return data;
   }
+  // 2026-12-15: when the sign-in service is off or unreachable, say so. It used to read as a wrong password, or as
+  // "picture not available", which sent relatives round in circles.
+  const DOWN = "The family sign-in is not answering right now. Nothing is wrong with your account or your password. Please try again in a few minutes.";
   const enc = encodeURIComponent;
   const gotrue = (captcha) => (captcha ? { gotrue_meta_security: { captcha_token: captcha } } : {});
   const minimal = { Prefer: "return=minimal" };
@@ -258,6 +264,20 @@
   function captchaToken(k) { if (!CAPTCHA) return ""; return checks[k].token || null; }
   function captchaUsed(k) { const c = checks[k]; c.token = ""; if (CAPTCHA && window.turnstile && c.id !== null) window.turnstile.reset(c.id); }
   startCaptcha(0);
+  // 2026-12-15: one form at a time ("I have an account" / "I'm new here") instead of two long forms on one page
+  function choose(which) {
+    for (const k of ["in", "up"]) {
+      $(`fm-tab-${k}`).setAttribute("aria-selected", k === which ? "true" : "false");
+      show(k === "in" ? "fm-pw-form" : "fm-email-form", k === which);
+    }
+    say("fm-in-msg", ""); say("fm-up-msg", "");
+  }
+  $("fm-tab-in").addEventListener("click", () => choose("in"));
+  $("fm-tab-up").addEventListener("click", () => choose("up"));
+  choose(/(^|[#&])new\b/.test(location.hash) ? "up" : "in");
+  for (const box of root.querySelectorAll("input.fm-showpw")) box.addEventListener("change", () => {
+    for (const i of box.form.querySelectorAll("input[name=password], input[name=again]")) i.type = box.checked ? "text" : "password";
+  });
   const wantsKeep = () => { const on = $("fm-remember").checked; remember = on; store.setItem("fm-remember", on ? "1" : "0"); return on; };
   pwForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -268,7 +288,12 @@
     wantsKeep();
     say("fm-in-msg", "Checking…");
     try { keep(await api.password(email, pwForm.elements.password.value, human)); pwForm.reset(); say("fm-in-msg", ""); await enter(); }
-    catch (x) { pwForm.elements.password.value = ""; say("fm-in-msg", x.status === 429 ? "Too many tries from here. Please wait a few minutes, then try again." : "That email and password did not work. Try again, or use Forgot password.", "bad"); }
+    catch (x) {
+      if (x.down) { say("fm-in-msg", DOWN, "bad"); return; }
+      pwForm.elements.password.value = "";
+      say("fm-in-msg", x.status === 429 ? "Too many tries from here. Please wait a few minutes, then try again."
+        : "That email and password did not match. Check the email for typing mistakes and try the password again, or press Forgot password. New here? Press \u201cI\u2019m new here\u201d above.", "bad");
+    }
     finally { captchaUsed("in"); }
   });
   $("fm-forgot").addEventListener("click", async () => {
@@ -277,8 +302,10 @@
     const human = captchaToken("in");
     if (human === null) { say("fm-in-msg", "Please finish the check above first, then press Forgot password.", "bad"); return; }
     wantsKeep();
-    try { await api.recover(email, human); } catch (_) { /* the same answer either way */ } finally { captchaUsed("in"); }
-    say("fm-in-msg", "If this email has an account, a link to choose a new password is on its way. Check the spam folder too.", "good");
+    let down = false;
+    try { await api.recover(email, human); } catch (x) { down = !!x.down; /* otherwise the same answer either way */ } finally { captchaUsed("in"); }
+    if (down) { say("fm-in-msg", DOWN, "bad"); return; }
+    say("fm-in-msg", "If this email has an account, a link to choose a new password is on its way. It can take a few minutes. Check the spam folder too.", "good");
   });
   $("fm-setpw-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -287,7 +314,7 @@
     if (bad.length) { say("fm-setpw-msg", `The password still needs: ${bad.join("; ")}.`, "bad"); return; }
     if (f.password.value !== f.again.value) { say("fm-setpw-msg", "The two passwords are not the same.", "bad"); return; }
     try { await api.setPassword(await fresh(), f.password.value); e.target.reset(); recovering = false; say("fm-setpw-msg", "Your password is saved. You can sign in with it next time.", "good"); }
-    catch (x) { say("fm-setpw-msg", x.message || "It could not be saved. Please try again.", "bad"); }
+    catch (x) { say("fm-setpw-msg", x.down ? DOWN : (x.message || "It could not be saved. Please try again."), "bad"); }
   });
   passwordPair($("fm-setpw-form"), $("fm-setpw-go"), () => (session && session.email) || "");
   passwordPair(emailForm, $("fm-signup-go"), () => emailForm.elements.email.value);
@@ -308,11 +335,12 @@
     try { made = await api.signUp(email, f.password.value, human); }
     catch (x) {
       captchaUsed("up");
+      if (x.down) { say("fm-up-msg", DOWN, "bad"); return; }
       f.password.value = ""; f.again.value = ""; emailForm.dispatchEvent(new Event("input"));
       const weak = /weak|password/i.test(`${x.code || ""} ${x.message || ""}`);
       if (x.status === 429) { say("fm-up-msg", "Too many tries from here. Please wait a few minutes, then try again.", "bad"); return; }
       say("fm-up-msg", weak ? "That password was not accepted. Please choose a stronger one."
-        : "This account could not be created. Sign-up is for emails that have been invited: ask the family member who invited you. If you already have an account, sign in above or use Forgot password.", "bad");
+        : "This account could not be created yet. Sign-up works only for an email a family member has invited. Check that you typed the same email they invited, or ask them to invite this one. Already signed up before? Press \u201cI have an account\u201d above.", "bad");
       return;
     }
     captchaUsed("up");
@@ -320,7 +348,7 @@
     // signed in straight away, then on to the Family Map view (2026-12-02 08:36Z "push the family map page after authentication")
     if (made) { keep(made); say("fm-up-msg", ""); await enter(); $("fm-trees").scrollIntoView({ block: "start" }); return; }
     // no session came back: the account already exists, or the sign-in service still wants the email confirmed
-    say("fm-up-msg", "Nearly there. If this email already has an account, sign in above or use Forgot password. Otherwise check your email to confirm it, then sign in above.", "good");
+    say("fm-up-msg", "Nearly there. If this email already has an account, press \u201cI have an account\u201d above and sign in, or use Forgot password. Otherwise check your email to confirm it, then sign in.", "good");
   });
   $("fm-out").addEventListener("click", async () => { if (session) await api.signOut(session); remember = false; keep(null); cookie.clear(); store.removeItem("fm-remember"); location.reload(); });
 
@@ -334,7 +362,12 @@
 
   async function enter() {
     let rows;
-    try { rows = await api.members(await fresh()); } catch (_) { keep(null); show("fm-signin", true); show("fm-in", false); return; }
+    show("fm-down", false);
+    try { rows = await api.members(await fresh()); }
+    catch (x) {
+      if (x.down) { show("fm-signin", false); show("fm-in", false); show("fm-down", true); return; }   // still signed in: try again shortly
+      keep(null); show("fm-signin", true); show("fm-in", false); return;
+    }
     me = (rows || []).find((m) => m.email === session.email) || null;
     show("fm-signin", false); show("fm-in", true);
     $("fm-as").textContent = session.email;
@@ -349,14 +382,78 @@
     if (me.person_ref) await openEditor(me.person_ref, "mine");
     else await registration();
     const mine = await loadMine();
+    drawSteps(mine); drawTodo();
     // "once profile is built, only on the first open then load the family map page with the approved families"
     // (2026-12-02 08:22Z): the profile builder leads only until a profile exists; after that the families lead and
     // the profile waits behind "Edit my profile"
     const built = !!me.person_ref && (Object.keys(approved).length > 0 || mine.some((r) => r.kind !== "claim"));
     if (!recovering && await addPictures()) return;
     if (recovering) { $("fm-setpw").open = true; say("fm-setpw-msg", "Choose your new password.", "good"); $("fm-setpw").scrollIntoView({ block: "start" }); }
-    else if (built) familiesFirst();
+    else if (built) {
+      familiesFirst();
+      // an approver with something waiting starts on that, not on the trees
+      if (isReviewer() && waiting.asks + waiting.edits + waiting.claims + waiting.pics > 0) $("fm-todo").scrollIntoView({ block: "start" });
+    }
   }
+  // ---- where you are (2026-12-15): three plain steps, each showing done, waiting or to do ---------------------------
+  // "make this ... more user friendly and family vertification process freindly": a relative always sees what they
+  // have done, what is waiting on someone else, and the one thing to do next. Nothing here grants anything; it only
+  // reads what the page already loaded.
+  let famRows = [], waiting = { asks: 0, edits: 0, claims: 0, pics: 0 };
+  const jump = (id) => { const t = $(id); if (!t) return; if (t.tagName === "DETAILS") t.open = true; t.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  function drawSteps(mine) {
+    const box = $("fm-steps");
+    if (!me || isAdmin()) { box.hidden = true; return; }
+    const claim = (mine || []).find((r) => r.kind === "claim" && (r.status === "pending" || r.status === "checked"));
+    const refused = !me.person_ref && !claim && (mine || []).find((r) => r.kind === "claim" && r.status === "rejected");
+    const asked = famRows.filter((f) => f.my_status === "pending").map((f) => f.title);
+    const openTo = myTrees.map((t) => t.title);
+    const built = !!me.person_ref && (Object.keys(approved).length > 0 || (mine || []).some((r) => r.kind !== "claim"));
+    const names = (a) => a.join(", ");
+    const steps = [
+      me.person_ref ? ["done", "You are confirmed", "The family admin has matched this email to you."]
+        : claim ? ["wait", "Waiting for the family admin to confirm you", "Sent. Nothing more to do here. This usually takes a few days. You can close this page and come back."]
+        : ["now", "Tell us who you are", refused ? "Your last request was not confirmed. Check your details and send it again, or ask the family member who invited you." : "Fill in the short form below, so the family can confirm it is really you.", "fm-start"],
+      openTo.length ? ["done", `Your families are open: ${names(openTo)}`, asked.length ? `Still waiting for approval: ${names(asked)}.` : "Scroll down to Your families to look through them."]
+        : asked.length ? ["wait", `Waiting for approval: ${names(asked)}`, "The head of each family, or the family admin, approves who may see it."]
+        : ["now", "Ask to see your families", "Tick the families you belong to.", me.person_ref || claim ? "fm-join" : "fm-start"],
+      built ? ["done", "Your profile is started", "Add to it whenever you like with Edit my profile.", "fm-edit-open"]
+        : me.person_ref ? ["now", "Build your profile", "Add what you would like the family to know. It stays private.", "fm-edit"]
+        : ["", "Build your profile", "This opens once you are confirmed."],
+    ];
+    // only one step is "the next thing to do"
+    let lit = false;
+    box.replaceChildren(...steps.map(([state, title, text, target]) => {
+      const now = state === "now" && !lit; if (now) lit = true;
+      const li = el("li", { className: state === "now" && !now ? "" : state }, el("b", { textContent: title }), el("span", { textContent: text }));
+      if (target && state !== "wait" && $(target) && !$(target).hidden) {
+        const go = el("button", { type: "button", className: "link", textContent: state === "done" ? "Open" : "Go to this step" });
+        go.addEventListener("click", () => jump(target));
+        li.append(go);
+      }
+      return li;
+    }));
+    box.hidden = steps.every(([state]) => state === "done");
+  }
+  // for the admin and heads of family: everything waiting on them, in one line at the top
+  function drawTodo() {
+    const box = $("fm-todo");
+    if (!isReviewer()) { box.hidden = true; return; }
+    const items = [[waiting.claims, "new relative to confirm", "new relatives to confirm", "fm-review"],
+                   [waiting.asks, "family request", "family requests", "fm-tree-review"],
+                   [waiting.edits, "profile change", "profile changes", "fm-review"],
+                   [waiting.pics, "picture", "pictures", "fm-inbox-head"]].filter(([n]) => n > 0);
+    const list = el("div", { className: "todo" });
+    for (const [n, one, many, target] of items) {
+      const b = el("button", { type: "button" }, el("b", { textContent: String(n) }), n === 1 ? one : many);
+      b.addEventListener("click", () => jump(target));
+      list.append(b);
+    }
+    box.className = `notice ${items.length ? "" : "good"}`;
+    box.replaceChildren(el("b", { textContent: items.length ? "Waiting for you" : "Nothing is waiting for you." }), items.length ? list : "");
+    box.hidden = false;
+  }
+
   // "Add Pictures" from a person page: the admin adds pictures to anyone's profile, a relative to their own; each
   // picture still counts only once the change is approved (the storage rules allow nothing more)
   async function addPictures() {
@@ -395,13 +492,13 @@
     let sent = 0;
     for (const file of files) {
       const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[file.type];
-      if (!ext) { say("fm-gp-msg", `${file.name}: pictures must be JPG, PNG or WEBP.`, "bad"); continue; }
-      if (file.size > Number(ds.maxpic)) { say("fm-gp-msg", `${file.name}: each picture can be up to 5 MB.`, "bad"); continue; }
+      if (!ext) { say("fm-gp-msg", `${file.name} is not a picture this page can take. Use a JPG, PNG or WEBP (a phone photo is fine; a HEIC photo needs saving as JPG first).`, "bad"); continue; }
+      if (file.size > Number(ds.maxpic)) { say("fm-gp-msg", `${file.name} is too big. Each picture can be up to 5 MB: send a smaller copy.`, "bad"); continue; }
       say("fm-gp-msg", `Sending ${file.name}…`);
       const row = { person_ref: ref, path: `inbox/${ref}/${crypto.randomUUID()}.${ext}`, from_name: f.from_name.value.trim(),
                     relationship: f.relationship.value.trim(), caption: f.caption.value.trim() };
       try { await api.inboxSend(session ? await fresh() : null, row, file); sent++; }
-      catch (x) { say("fm-gp-msg", `${file.name} was not sent: ${x.message || "please try again later"}.`, "bad"); return; }
+      catch (x) { say("fm-gp-msg", x.down ? DOWN : `${file.name} was not sent: ${x.message || "please try again later"}.`, "bad"); return; }
     }
     if (sent) {
       e.target.reset();
@@ -414,12 +511,13 @@
     const box = $("fm-inbox");
     let rows = [];
     try { rows = (await api.inbox(await fresh())) || []; } catch (_) { rows = []; }
+    waiting.pics = rows.length;
     box.replaceChildren(el("p", { className: "msg", textContent: rows.length ? `${rows.length} waiting.` : "No pictures waiting." }));
     for (const r of rows) {
       const img = el("img", { alt: r.caption || "Picture" });
       const out = el("span", { className: "msg" });
       const yes = el("button", { type: "button", textContent: "Approve" }), no = el("button", { type: "button", className: "plain", textContent: "Reject" });
-      const go = async (d) => { try { await api.inboxReview(await fresh(), r.id, d); out.textContent = d === "approved" ? "Approved: added to their pictures." : "Rejected."; out.className = "msg good"; yes.disabled = no.disabled = true; }
+      const go = async (d) => { try { await api.inboxReview(await fresh(), r.id, d); out.textContent = d === "approved" ? "Approved: added to their pictures." : "Rejected."; out.className = "msg good"; yes.disabled = no.disabled = true; waiting.pics = Math.max(0, waiting.pics - 1); drawTodo(); }
                                catch (x) { out.textContent = x.message || "It could not be saved."; out.className = "msg bad"; } };
       yes.addEventListener("click", () => go("approved"));
       no.addEventListener("click", () => go("rejected"));
@@ -496,9 +594,9 @@
     if (!inviteForm.reportValidity()) return;
     const email = inviteForm.elements.email.value.trim().toLowerCase();
     try { await api.invite(await fresh(), email); }
-    catch (x) { if (!(x.status === 409 || x.code === "23505")) { say("fm-invite-msg", "That invitation could not be added.", "bad"); return; } }
+    catch (x) { if (!(x.status === 409 || x.code === "23505")) { say("fm-invite-msg", x.down ? DOWN : "That invitation could not be added. Check the email address and try again.", "bad"); return; } }
     inviteForm.reset();
-    say("fm-invite-msg", `Invited. ${email} can now sign in on this page and add or suggest changes; each change is checked and approved before it counts.`, "good");
+    say("fm-invite-msg", `Done. ${email} can now create an account here. Send them this page's address and tell them to press \u201cI\u2019m new here\u201d and use exactly that email.`, "good");
   });
 
   // ---- my profile / modify / add ----------------------------------------------------------------------------------
@@ -533,7 +631,14 @@
     try { rows = await api.edits(await fresh(), { mine: session.email }); } catch (_) { rows = []; }
     const open = rows.find((r) => r.kind === "claim" && (r.status === "pending" || r.status === "checked"));
     regForm.hidden = !!open;
-    say("fm-reg-msg", open ? "Your registration is waiting for confirmation. You will be able to build your profile here once it is confirmed." : "");
+    say("fm-reg-msg", open ? "Thank you. Your details are with the family admin. There is nothing more to do here: once you are confirmed, this page opens your profile. You can close it and come back any time." : "", open ? "good" : "");
+    // the families to ask for, in the same step (each still opens only when its head or the admin approves it)
+    const box = $("fm-reg-families");
+    const free = famRows.filter((f) => !f.my_status);
+    box.replaceChildren(...free.map((f) => el("label", { className: "tick" }, el("input", { type: "checkbox", name: "family", value: f.slug }), ` ${f.title}`)));
+    show("fm-reg-fam", free.length > 0);
+    // a first visit shows one thing to do: the rest of the page waits until this short form is sent
+    show("fm-trees", !!open || myTrees.length > 0); show("fm-invite", !!open);
   }
   regForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -547,11 +652,16 @@
       // the consent tick box (required): kept with the registration, for the admin who confirms it
       await api.suggest(await fresh(), { person_ref: given || newRef(), kind: "claim", fields,
         reference: `Agreed to the Family Map consent (${CONSENT}) on the sign-in page, ${new Date().toISOString()}` });
+      // the families ticked on the same form: one request each, decided by that family's head or the admin
+      const wanted = [...regForm.querySelectorAll("input[name=family]:checked")].map((b) => b.value);
+      for (const tree of wanted) { try { await api.askJoin(await fresh(), { tree, email: session.email }); } catch (_) { /* already asked */ } }
       regForm.hidden = true;
-      say("fm-reg-msg", "Sent to Jarvis. Once it is confirmed, you can build your profile here.", "good");
-      await loadMine();
-      backToSite("fm-reg-msg");
-    } catch (_) { say("fm-reg-msg", "It could not be sent. Please try again.", "bad"); }
+      say("fm-reg-msg", `Sent. Thank you. The family admin will confirm you${wanted.length ? ", and each family you ticked opens once it is approved" : ""}. This usually takes a few days. You can close this page; next time you sign in it shows where things stand.`, "good");
+      show("fm-trees", true); show("fm-invite", true);
+      if (wanted.length) await loadFamilies();
+      drawSteps(await loadMine());
+      $("fm-steps").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (x) { say("fm-reg-msg", x.down ? DOWN : "It could not be sent. Please check your connection and try again.", "bad"); }
   });
 
   function drawPictures() {
@@ -568,19 +678,24 @@
     }
   }
   async function showPicture(path, img) {
-    try { img.src = URL.createObjectURL(await api.picture(await fresh(), path)); } catch (_) { img.alt = "Picture not available"; }
+    try { img.src = URL.createObjectURL(await api.picture(await fresh(), path)); }
+    catch (x) {
+      // one more try after a moment (a slow connection), then say which it is: the service, or this one picture
+      try { await new Promise((ok) => setTimeout(ok, 1500)); img.src = URL.createObjectURL(await api.picture(await fresh(), path)); }
+      catch (y) { img.alt = y.down ? "Pictures are not loading right now. Please try again in a few minutes." : "This picture could not be opened."; img.classList.add("missing"); }
+    }
   }
   $("fm-upload").addEventListener("change", async (e) => {
     const files = [...e.target.files];
     e.target.value = "";
     for (const file of files) {
       const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[file.type];
-      if (!ext) { say("fm-save-msg", "Pictures must be JPG, PNG or WEBP.", "bad"); continue; }
-      if (file.size > Number(ds.maxpic)) { say("fm-save-msg", "Each picture can be up to 5 MB.", "bad"); continue; }
+      if (!ext) { say("fm-save-msg", `${file.name} is not a picture this page can take. Use a JPG, PNG or WEBP (a phone photo is fine; a HEIC photo needs saving as JPG first).`, "bad"); continue; }
+      if (file.size > Number(ds.maxpic)) { say("fm-save-msg", `${file.name} is too big. Each picture can be up to 5 MB: send a smaller copy.`, "bad"); continue; }
       const path = `${editing}/${crypto.randomUUID()}.${ext}`;
       say("fm-save-msg", "Uploading…");
       try { await api.upload(await fresh(), path, file); pics.push(path); if (!photo) photo = path; drawPictures(); say("fm-save-msg", "Picture added. It is private, and it counts once your changes are approved.", "good"); }
-      catch (_) { say("fm-save-msg", "That picture could not be uploaded.", "bad"); }
+      catch (x) { say("fm-save-msg", x.down ? DOWN : `${file.name} could not be uploaded. Please try again.`, "bad"); }
     }
   });
 
@@ -600,16 +715,16 @@
     // only what changed from the approved version is sent (a blank field clears it once approved)
     const changes = {};
     for (const [k, v] of Object.entries(fields)) if ((approved[k] || "") !== v) changes[k] = v;
-    if (!Object.keys(changes).length) { say("fm-save-msg", "Nothing has changed."); return; }
+    if (!Object.keys(changes).length) { say("fm-save-msg", "Nothing has changed yet, so there is nothing to send."); return; }
     if (mode === "add" && !fields.full_name) { say("fm-save-msg", "A new person needs a name.", "bad"); prof.elements.full_name.focus(); return; }
     say("fm-save-msg", "Sending…");
     try {
       await api.suggest(await fresh(), { person_ref: editing, kind: mode === "add" ? "add" : "modify", fields: changes, reference: prof.elements.reference.value.trim() });
-      say("fm-save-msg", "Saved and sent to Jarvis, which logs and checks it before it is approved. Until then the approved version stays.", "good");
+      say("fm-save-msg", "Sent for approval. Thank you. It is checked and then approved by the family admin or a head of family; until then the approved version stays. You can follow it under Your changes.", "good");
       if (mode === "add") mode = "modify";
-      await loadMine(); if (isReviewer()) await loadQueue();
+      drawSteps(await loadMine()); if (isReviewer()) { await loadQueue(); drawTodo(); }
       backToSite("fm-save-msg");
-    } catch (_) { say("fm-save-msg", "It could not be sent. Please try again.", "bad"); }
+    } catch (x) { say("fm-save-msg", x.down ? DOWN : "It could not be sent. Please check your connection and try again.", "bad"); }
   });
 
   // after a save, the families again (2026-12-02 06:32Z "log and send updates to jarvis and load the family map"):
@@ -625,7 +740,7 @@
   }
 
   // ---- my suggestions ---------------------------------------------------------------------------------------------
-  const STATUS = { pending: "Waiting", checked: "Checked, waiting for approval", approved: "Approved", rejected: "Not approved" };
+  const STATUS = { pending: "Waiting to be checked", checked: "Checked, waiting for approval", approved: "Approved", rejected: "Not approved" };
   async function loadMine() {
     let rows = [];
     try { rows = await api.edits(await fresh(), { mine: session.email }); } catch (_) { rows = []; }
@@ -634,9 +749,9 @@
     show("fm-mine", rows.length > 0);
     for (const r of rows.slice(0, 20)) {
       box.append(el("div", { className: "card" },
-        el("b", { textContent: `${STATUS[r.status] || r.status}` }),
-        el("span", { className: "muted", textContent: ` · ${new Date(r.submitted_at).toLocaleString()} · ${r.kind === "claim" ? "registration" : r.kind === "add" ? "new person" : r.person_ref} · ${Object.keys(r.fields || {}).map((k) => LABELS[k] || k).join(", ")}` }),
-        r.review_note ? el("p", { textContent: r.review_note }) : null));
+        el("span", { className: `pill ${r.status}`, textContent: `${STATUS[r.status] || r.status}` }),
+        el("span", { className: "muted", textContent: ` ${new Date(r.submitted_at).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })} · ${r.kind === "claim" ? "who you are" : r.kind === "add" ? "a new person" : (r.person_ref === me.person_ref ? "your profile" : r.person_ref)}: ${Object.keys(r.fields || {}).map((k) => LABELS[k] || k).join(", ")}` }),
+        r.review_note ? el("p", {}, el("b", { textContent: "Note from the reviewer: " }), r.review_note) : null));
     }
     return rows;
   }
@@ -673,11 +788,12 @@
     try { rows = await api.edits(await fresh(), { open: true }); } catch (_) { rows = []; }
     const box = $("fm-queue");
     box.replaceChildren();
+    waiting.claims = rows.filter((r) => r.kind === "claim").length; waiting.edits = rows.length - waiting.claims;
     say("fm-review-msg", rows.length ? `${rows.length} waiting.` : "Nothing waiting.");
     for (const r of rows.reverse()) {
       let cur = {};
       try { const p = await api.profile(await fresh(), r.person_ref); cur = (p && p.fields) || {}; } catch (_) { cur = {}; }
-      const note = el("input", { type: "text", maxLength: 500, placeholder: "Note (optional)" });
+      const note = el("input", { type: "text", maxLength: 500, placeholder: "Note to them (optional)", ariaLabel: "Note to them (optional)" });
       const claim = r.kind === "claim";
       let target = null;
       if (claim) {
@@ -688,18 +804,20 @@
       const yes = el("button", { type: "button", textContent: claim ? "Confirm" : "Approve",
         disabled: claim ? !isAdmin() : r.status !== "checked",
         title: claim ? (isAdmin() ? "" : "The admin confirms registrations") : (r.status !== "checked" ? "Jarvis checks it first" : "") });
+      const why = claim && !isAdmin() ? "Only the admin confirms a new relative." : (!claim && r.status !== "checked" ? "Jarvis is still checking this one. It can be approved in a few minutes: press Refresh." : "");
       const no = el("button", { type: "button", className: "plain", textContent: "Reject" });
       const out = el("p", { className: "msg" });
       const act = async (decision) => {
-        try { await api.review(await fresh(), r.id, decision, note.value.trim(), target && target.value); out.textContent = decision === "approved" ? (claim ? "Confirmed." : "Approved.") : "Rejected."; out.className = "msg good"; yes.disabled = no.disabled = true; }
+        try { await api.review(await fresh(), r.id, decision, note.value.trim(), target && target.value); out.textContent = decision === "approved" ? (claim ? "Confirmed. They can build their profile the next time they sign in." : "Approved.") : "Rejected."; out.className = "msg good"; yes.disabled = no.disabled = true;
+              if (claim) waiting.claims = Math.max(0, waiting.claims - 1); else waiting.edits = Math.max(0, waiting.edits - 1); drawTodo(); }
         catch (x) { out.textContent = x.message || "It could not be saved."; out.className = "msg bad"; }
       };
       yes.addEventListener("click", () => act("approved"));
       no.addEventListener("click", () => act("rejected"));
-      box.append(editCard(r, cur, el("div", { className: "row" }, target, note, yes, no, out)));
+      box.append(editCard(r, cur, el("div", {}, why ? el("p", { className: "muted", textContent: why }) : null, el("div", { className: "row" }, target, note, yes, no, out))));
     }
   }
-  $("fm-queue-reload").addEventListener("click", async () => { await loadQueue(); await loadInbox(); });
+  $("fm-queue-reload").addEventListener("click", async () => { await loadQueue(); await loadInbox(); await loadTreeAsks(); drawTodo(); });
   async function showHistory(ref, box) {
     let rows = [];
     try { rows = await api.edits(await fresh(), { ref }); } catch (_) { rows = []; }
@@ -733,6 +851,7 @@
       spouses[a] = (spouses[a] || []).concat(f.parents.filter((b) => b !== a));
     }
     const seen = new Set();
+    const line = new Set(doc.direct_line || []), fold = doc.people.length > 15;   // a small family opens whole
     const node = (id, depth) => {
       seen.add(id);
       const sp = [...new Set(spouses[id] || [])].map(label).join(", ");
@@ -741,7 +860,20 @@
       if (x && !x.living) name.addEventListener("click", () => personView(doc, id));
       const li = el("li", {}, name, sp ? ` · married ${sp}` : "");
       const cs = [...new Set(kids[id] || [])].filter((c) => !seen.has(c));
-      if (cs.length && depth < 30) { const ul = el("ul"); for (const c of cs) ul.append(node(c, depth + 1)); li.append(ul); }
+      if (cs.length && depth < 30) {
+        // 2026-12-15, as on the family map: the direct line shows first; a branch opens when its button is pressed
+        const ul = el("ul"), side = [];
+        for (const c of cs) { const k = node(c, depth + 1); if (fold && !line.has(c)) { k.hidden = true; side.push(k); } ul.append(k); }
+        if (side.length) {
+          const more = el("button", { type: "button", className: "more" });
+          const set = (open) => { for (const k of side) k.hidden = !open; more.setAttribute("aria-expanded", open ? "true" : "false");
+            more.textContent = open ? "\u2212 fold" : `+ ${side.length} more`; ul.hidden = !open && side.length === cs.length; };
+          more.addEventListener("click", () => set(more.getAttribute("aria-expanded") !== "true"));
+          set(false);
+          li.append(" ", more);
+        }
+        li.append(ul);
+      }
       return li;
     };
     return el("ul", { className: "tree-lines" }, node(doc.first_ancestor, 0));
@@ -805,7 +937,7 @@
     if (store.getItem(TKEY) === null && myTrees.length) store.setItem(TKEY, JSON.stringify(myTrees.map((t) => t.slug)));   // first look: all of them open
     const list = $("fm-tree-list"), sel = chosen();
     list.replaceChildren();
-    if (!myTrees.length) list.append(el("p", { className: "muted", textContent: "No family is open to you yet. Ask for access to your families below; each opens once it is approved." }));
+    if (!myTrees.length) list.append(el("p", { className: "muted", textContent: "No family is open to you yet. Ask to see your families below; each one opens once it is approved." }));
     for (const t of myTrees) {
       const box = el("input", { type: "checkbox", value: t.slug, checked: sel.includes(t.slug) });
       box.addEventListener("change", () => {
@@ -848,12 +980,13 @@
     // every family's name (nothing else) and where my own request stands; tick and ask for access
     let fams = [];
     try { fams = (await api.families(await fresh())) || []; } catch (_) { fams = []; }
+    famRows = fams;
     const box = $("fm-family-list");
     box.replaceChildren();
     const open = fams.filter((f) => f.my_status !== "approved");
     show("fm-join", open.length > 0);
     for (const f of open) {
-      const state = f.my_status === "pending" ? " (asked, waiting for approval)" : f.my_status === "rejected" ? " (not approved)" : "";
+      const state = f.my_status === "pending" ? " (asked: waiting for approval)" : f.my_status === "rejected" ? " (not approved: ask the family member who invited you)" : "";
       const tick = el("input", { type: "checkbox", value: f.slug, disabled: !!f.my_status });
       box.append(el("label", { className: "tick" }, tick, ` ${f.title}${state}`));
     }
@@ -866,8 +999,9 @@
     for (const tree of picked) {
       try { await api.askJoin(await fresh(), { tree, email: session.email }); sent += 1; } catch (_) { /* already asked */ }
     }
-    asked("fm-join-msg", sent ? "Asked. You will see each family once it is approved." : "Those requests were already sent.", sent > 0);
+    asked("fm-join-msg", sent ? "Sent. Each family opens here once its head or the family admin approves it. There is nothing more to do for now." : "Those requests were already sent. They are waiting for approval.", sent > 0);
     await loadFamilies();
+    drawSteps(await loadMine());
   });
   $("fm-branch-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -921,13 +1055,15 @@
     try { a = await api.treeAsks(await fresh()); } catch (_) { return; }
     const rows = [];
     for (const t of a.trees || []) if (isAdmin()) rows.push([`New family: ${t.title} (${t.slug}), asked by ${t.requested_by}`, (d) => api.treeReview(session, "tree", t.slug, d)]);
-    for (const j of a.joins || []) if (j.email !== session.email) rows.push([`${j.email} asks for access to the ${j.tree} family`, (d) => api.treeReview(session, "join", `${j.tree}/${j.email}`, d)]);
+    const famName = (slug) => { const f = famRows.find((x) => x.slug === slug); return f ? f.title : slug; };
+    for (const j of a.joins || []) if (j.email !== session.email) rows.push([`${j.email} asks to see the ${famName(j.tree)} family`, (d) => api.treeReview(session, "join", `${j.tree}/${j.email}`, d)]);
     for (const b of a.branches || []) if (b.requested_by !== session.email) rows.push([`Branch from ${b.tree_a} to ${b.tree_b} through ${b.person_ref}${b.note ? `: ${b.note}` : ""} (asked by ${b.requested_by})`, (d) => api.treeReview(session, "branch", b.id, d)]);
     show("fm-tree-review", rows.length > 0);
+    waiting.asks = rows.length;
     for (const [text, act] of rows) {
       const out = el("span", { className: "msg" });
       const yes = el("button", { type: "button", textContent: "Approve" }), no = el("button", { type: "button", className: "plain", textContent: "Reject" });
-      const go = async (d) => { try { await fresh(); await act(d); out.textContent = d === "approved" ? "Approved." : "Rejected."; out.className = "msg good"; yes.disabled = no.disabled = true; }
+      const go = async (d) => { try { await fresh(); await act(d); out.textContent = d === "approved" ? "Approved. They will see it the next time they sign in." : "Rejected."; out.className = "msg good"; yes.disabled = no.disabled = true; waiting.asks = Math.max(0, waiting.asks - 1); drawTodo(); }
                                catch (x) { out.textContent = x.message || "It could not be saved."; out.className = "msg bad"; } };
       yes.addEventListener("click", () => go("approved"));
       no.addEventListener("click", () => go("rejected"));
@@ -946,6 +1082,7 @@
     else if (store.getItem(PKEY)) await previewMode(store.getItem(PKEY));
     else { show("fm-signin", true); guestPictures(false); }
   }
+  $("fm-retry").addEventListener("click", () => { $("fm-retry").disabled = true; resume().finally(() => { $("fm-retry").disabled = false; }); });
   // owner 2026-12-02 09:14Z: until the owner confirms "live and ready", the preview link opens every family, read only,
   // with no sign-in (for the owner and the AI agents testing the site). Nothing here can save or approve anything.
   async function previewMode(token) {
