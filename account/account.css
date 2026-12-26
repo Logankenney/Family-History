@@ -69,6 +69,8 @@
 .acct .pics { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
 .acct .pic { width: 140px; text-align: center; font-size: 13px; }
 .acct .card.inbox { display: flex; gap: 14px; align-items: flex-start; }
+.acct img.mem-pic { width: 120px; height: 120px; object-fit: cover; border-radius: 8px; }
+.acct .mem-body { white-space: pre-wrap; }
 .acct .pic img { width: 140px; height: 140px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: block; }
 .acct .avatar { width: 96px; height: 96px; object-fit: cover; border-radius: 50%; border: 1px solid var(--line); }
 .acct .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: #fff; width: auto; text-align: left; }

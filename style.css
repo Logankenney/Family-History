@@ -121,6 +121,19 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #1d4f91; outline-off
 .addpics a:hover, .addpics a:focus-visible { background: #6f4720; }
 .obit { border-left: 4px solid var(--accent); padding: 2px 0 2px 14px; margin: 0 0 18px; }
 .obit h3 { margin: 4px 0 2px; }
+.memories .memory-feed { display: flex; flex-direction: column; gap: 12px; margin: 0 0 18px; }
+.memories .memory { background: #fcfaf6; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.memories .memory p { margin: 0 0 6px; }
+.memories .memory-pics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.memories .memory-pics img { width: 140px; height: 140px; object-fit: cover; border-radius: 8px; }
+.memories .memory-form { max-width: 640px; }
+.memories .memory-names { display: flex; gap: 12px; flex-wrap: wrap; }
+.memories .memory-names .f { flex: 1 1 200px; }
+.memories .f { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; }
+.memories input, .memories select, .memories textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.memories button { font: inherit; font-weight: bold; padding: 8px 22px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; }
+.memories button:disabled { opacity: .6; }
+.memories .msg.good { color: #2f6b2f; } .memories .msg.bad { color: #a33; }
 .obit blockquote { margin: 8px 0; padding: 8px 12px; background: #fcfaf6; border: 1px solid var(--line); border-radius: 8px; font-style: italic; }
 .gate a.fm-add { display: inline-block; margin: 12px 0; padding: 10px 22px; border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; }
 .fm-add { font-weight: bold; }

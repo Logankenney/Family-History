@@ -91,6 +91,9 @@
       .then(() => call(`/storage/v1/object/fm-pictures/${row.path}`, { method: "POST", raw: file, headers: { "Content-Type": file.type } }, token)),
     inbox: (s) => call("/rest/v1/fm_picture_inbox?select=*&status=eq.pending&order=id&limit=100", {}, s.token),
     inboxReview: (s, id, decision) => call("/rest/v1/rpc/fm_picture_review", { method: "POST", body: { inbox_id: id, decision } }, s.token),
+    // the memory wall on the Obituary tab (2026-12-26): posts waiting for the admin or a head of family
+    memInbox: (s) => call("/rest/v1/rpc/fm_memory_inbox", { method: "POST", body: {} }, s.token),
+    memReview: (s, id, decision) => call("/rest/v1/rpc/fm_memory_review", { method: "POST", body: { memory_id: id, decision } }, s.token),
     picture: (s, path) => call(`/storage/v1/object/authenticated/fm-pictures/${path}`, { blob: true }, s.token),
     myTrees: (s) => call("/rest/v1/rpc/fm_my_trees", { method: "POST", body: {} }, s.token),
     treeDocs: (s, slugs) => call(`/rest/v1/fm_tree_docs?select=tree,doc&tree=in.(${slugs.map(enc).join(",")})`, {}, s.token),
@@ -141,6 +144,8 @@
       { method: "PUT", raw: file, headers: { "Content-Type": file.type } }, token),
     inbox: (s) => call("/v1/inbox", {}, s.token),
     inboxReview: (s, id, decision) => call(`/v1/inbox/${enc(id)}/review`, { method: "POST", body: { decision } }, s.token),
+    memInbox: (s) => call("/v1/memories/inbox", {}, s.token),
+    memReview: (s, id, decision) => call(`/v1/memories/${enc(id)}/review`, { method: "POST", body: { decision } }, s.token),
     picture: (s, path) => call(`/v1/pictures/${path}`, { blob: true }, s.token),
     myTrees: (s) => call("/v1/trees", {}, s.token),
     treeDocs: (s, slugs) => call(`/v1/trees/docs?trees=${slugs.map(enc).join(",")}`, {}, s.token),
@@ -377,7 +382,7 @@
     show("fm-admin", isAdmin());
     show("fm-review", isReviewer());
     if (isAdmin()) await loadPeople(rows);
-    if (isReviewer()) { await loadQueue(); await loadInbox(); }
+    if (isReviewer()) { await loadQueue(); await loadInbox(); await loadMemories(); }
     await loadTrees();
     if (me.person_ref) await openEditor(me.person_ref, "mine");
     else await registration();
@@ -527,6 +532,35 @@
           el("p", { textContent: `From ${who}${r.relationship ? `, ${r.relationship}` : ""} · ${new Date(r.submitted_at).toLocaleString()}` }),
           r.caption ? el("p", { textContent: r.caption }) : null, el("div", { className: "row" }, yes, no, out))));
       showPicture(r.path, img);
+    }
+  }
+
+  // ---- the memory wall: memories, stories and pictures for an obituary still to be written (2026-12-26) -------------
+  // posted by anyone with their first and last name on the Obituary tab of someone who has died. They show at once
+  // ("Appear right away", 12:51Z); here the admin or a head of family takes one down, or puts it back. Jarvis keeps the
+  // posts that are up in the person's Burial and Obituary folder for the obituary.
+  async function loadMemories() {
+    const box = $("fm-mem");
+    let rows = [];
+    try { rows = (await api.memInbox(await fresh())) || []; } catch (_) { rows = []; }
+    box.replaceChildren(el("p", { className: "msg", textContent: rows.length ? `The latest ${rows.length} posts, newest first.` : "No memory posts yet." }));
+    for (const r of rows) {
+      const out = el("span", { className: "msg", textContent: r.status === "rejected" ? "Taken down." : "" });
+      const btn = el("button", { type: "button", className: "plain" });
+      const label = () => { btn.textContent = r.status === "rejected" ? "Put back" : "Take down"; };
+      label();
+      btn.addEventListener("click", async () => {
+        const d = r.status === "rejected" ? "approved" : "rejected";
+        try { await api.memReview(await fresh(), r.id, d); r.status = d; out.textContent = d === "rejected" ? "Taken down: it no longer shows." : "Put back: it shows again."; out.className = "msg good"; label(); }
+        catch (x) { out.textContent = x.message || "It could not be saved."; out.className = "msg bad"; }
+      });
+      const pics = el("div", { className: "row" });
+      for (const path of r.pictures || []) { const img = el("img", { alt: "Picture with the post", className: "mem-pic" }); pics.append(img); showPicture(path, img); }
+      const who = `${r.first_name} ${r.last_name}${r.relationship ? `, ${r.relationship}` : ""} · ${r.guest ? "guest" : r.submitted_by}`;
+      box.append(el("div", { className: "card inbox" },
+        el("div", {}, el("p", {}, el("b", { textContent: `${nameOf(r.person_ref) || r.person_ref} · ${r.person_ref} · ${r.kind}` })),
+          el("p", { textContent: `From ${who} · ${new Date(r.submitted_at).toLocaleString()}` }),
+          r.body ? el("p", { className: "mem-body", textContent: r.body }) : null, pics, el("div", { className: "row" }, btn, out))));
     }
   }
 
