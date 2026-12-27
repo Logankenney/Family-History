@@ -1,8 +1,7 @@
-// The memory wall on the Obituary tab (the owner, 2026-12-26 12:43Z: "For anyone deceased without an obituary that can be
+// The memory wall, in its own Memories tab since 2026-12-27 02:08Z (the owner, 2026-12-26 12:43Z: "For anyone deceased without an obituary that can be
 // found ... make a function in the tab that allows people to contribute memories, stories and pictures to be used in
 // the upcoming obituary. Make this a post type comment feed. Make sure the user adds their first and last name").
-// Built into the public site as memories.js by tools/family_site.py; the page of someone who has died with no
-// obituary found loads it, behind a content security policy that lets it talk only to the family sign-in service.
+// Built into the public site as memories.js by tools/family_site.py; the page of everyone who has died loads it, behind a content security policy that lets it talk only to the family sign-in service.
 // The rules are in the database (controller/familyaccount.memories_sql): anyone may post and a post shows at once (the
 // owner, 12:51Z: "Appear right away"); the admin or a head of family can take one down; the poster's email is never
 // readable here. Plain DOM, no other script, nothing kept in the browser.
