@@ -157,12 +157,32 @@
     return layout(data, null).width <= FITS ? null : new Set();
   }
 
-  root.FamilyTree = { layout, start, FITS };
+  // The route: one polyline from each person on a line of descent (ids, the ancestor first) to the next, laid along the
+  // tree's own lines. familymap.tree_route is the same, for the page before its script runs.
+  function route(L, ids) {
+    const out = [];
+    for (let i = 1; i < ids.length; i += 1) {
+      const p = L.boxes[ids[i - 1]], c = L.boxes[ids[i]];
+      if (!p || !c) continue;
+      const px = p.x + half(L.card.w), cx = c.x + half(L.card.w), foot = p.y + L.card.h;
+      const into = L.lines.find(([x1, , x2, y2]) => x1 === x2 && x2 === cx && y2 === c.y);
+      if (!into) continue;
+      const bar = into[1];
+      // the couple's line down: the upright that reaches the bar from this row, nearest to the parent
+      let down = null;
+      for (const l of L.lines) if (l[0] === l[2] && l[3] === bar && l[1] < bar && l[1] >= p.y && (!down || Math.abs(l[0] - px) < Math.abs(down[0] - px))) down = l;
+      const x = down ? down[0] : px, inside = x >= p.x && x <= p.x + L.card.w;
+      const from = inside ? [[x, foot]] : [[x < p.x ? p.x : p.x + L.card.w, down[1]], [x, down[1]]];
+      out.push([...from, [x, bar], [cx, bar], [cx, c.y]].map((q) => q.join(",")).join(" "));
+    }
+    return out;
+  }
+
+  root.FamilyTree = { layout, start, route, FITS };
   if (typeof module !== "undefined" && module.exports) module.exports = root.FamilyTree;
 })(typeof window !== "undefined" ? window : globalThis);
-
 // ---- the public site's tree: opens folded to the direct line; the button under a couple opens their branch ----------
-// (tools/family_site.py TREE_JS, after controller/static/family-tree.js). The cards are already in the page, the ones in
+// (tools/family_site_files/tree.js, after controller/static/family-tree.js). The cards are already in the page, the ones in
 // closed branches hidden; this only moves them, redraws the lines and remembers what is open for this visit.
 (() => {
   const wrap = document.querySelector(".tree-wrap[data-tree]");
@@ -177,7 +197,9 @@
   let open = data.start === null ? null : new Set(data.start);
   try { const kept = JSON.parse(sessionStorage.getItem(KEY) || "0"); if (kept === null || Array.isArray(kept)) open = kept === null ? null : new Set(kept.filter((i) => cards[i])); } catch (_) { /* a private window */ }
   const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify(open === null ? null : [...open])); } catch (_) { /* a private window */ } };
-  let last = null;
+  let last = null, zoom = 1, lit = null;
+  const line = new Set(data.line), by = new Map(data.people.map((p) => [p.id, p]));
+  const ln = (name, points) => { const p = document.createElementNS(NS, "polyline"); if (name) p.setAttribute("class", name); p.setAttribute("points", points); return p; };
   function draw(anchor) {
     // anchor: the button just pressed, which stays where it is on the screen while the tree grows or shrinks round it
     const before = anchor && last ? last.toggles.find((t) => t.id === anchor) : null;
@@ -186,6 +208,7 @@
     svg.setAttribute("width", L.width); svg.setAttribute("height", L.height);
     svg.replaceChildren(...L.lines.map(([x1, y1, x2, y2]) => { const ln = document.createElementNS(NS, "line");
       ln.setAttribute("x1", x1); ln.setAttribute("y1", y1); ln.setAttribute("x2", x2); ln.setAttribute("y2", y2); return ln; }));
+    for (const points of window.FamilyTree.route(L, data.line)) svg.append(ln("", points));     // the direct line, drawn as the route
     for (const [id, c] of Object.entries(cards)) {
       const at = L.boxes[id];
       c.classList.toggle("fresh", !!at && c.hidden && !!last);
@@ -199,8 +222,8 @@
       b.style.left = `${t.x}px`; b.style.top = `${t.y - 3}px`;
       b.setAttribute("aria-expanded", t.open ? "true" : "false");
       const what = t.n === 1 ? "child" : "children";
-      b.textContent = t.open ? "− fold" : `+ ${t.n} more`;
-      b.title = t.open ? `Fold this branch away (${t.n} ${what})` : `Open this branch: ${t.n} more ${what}`;
+      b.textContent = t.open ? "− hide" : `+ ${t.n} more`;
+      b.title = t.open ? `Hide this branch (${t.n} ${what})` : `Show ${t.n} more ${what} in this family`;
       b.setAttribute("aria-label", b.title);
       b.addEventListener("click", () => {
         if (open === null) open = new Set(every);
@@ -212,7 +235,7 @@
     const ys = [...new Set(Object.values(L.boxes).map((b) => b.y))].sort((a, b) => a - b);
     labels.replaceChildren(...ys.map((y, n) => { const d = document.createElement("div"); d.className = "glabel"; d.style.top = `${y + 2}px`; d.textContent = `Gen ${n + 1}`; d.title = `Generation ${n + 1}`; return d; }));
     const after = anchor ? L.toggles.find((t) => t.id === anchor) : null;
-    if (before && after) wrap.scrollLeft += after.x - before.x;
+    if (before && after) wrap.scrollLeft += (after.x - before.x) * zoom;
     if (after) { const b = inner.querySelector(`.tg[data-t="${anchor}"]`); if (b) b.focus({ preventScroll: true }); }
     const opened = open === null || every.every((i) => open.has(i)), folded = open !== null && open.size === 0;
     const bar = document.getElementById("fm-treebar");
@@ -220,14 +243,102 @@
       bar.hidden = false;
       document.getElementById("fm-tree-line").setAttribute("aria-pressed", folded ? "true" : "false");
       document.getElementById("fm-tree-all").setAttribute("aria-pressed", opened ? "true" : "false");
-      bar.querySelector(".treehint").firstChild.textContent = (folded ? "Showing the direct line. " : opened ? "Showing every branch. " : "Showing the direct line and the branches you opened. ") + "Press ";
+      bar.querySelector(".treehint").firstChild.textContent = (folded ? "This is the direct line, from parent to child. " : opened ? "This is the whole family tree. " : "This is the direct line, with the branches you opened. ") + "Select ";
     }
     last = L;
+    trail(lit);
     return L;
   }
-  function centre(L) { const top = L.boxes[data.first]; if (top) wrap.scrollLeft = Math.max(0, GUT + top.x + L.card.w / 2 - wrap.clientWidth / 2); }
+  function centre(L) { const top = L.boxes[data.first]; if (top) wrap.scrollLeft = Math.max(0, (GUT + top.x + L.card.w / 2) * zoom - wrap.clientWidth / 2); }
+
+  // the way from a person back to the first ancestor, lit while a card is pointed at or focused
+  function up(id) {
+    const back = new Map([[id, null]]);
+    let row = [id];
+    while (row.length && !back.has(data.first)) {
+      const next = [];
+      for (const i of row) for (const a of by.get(i).parents) if (!back.has(a)) { back.set(a, i); next.push(a); }
+      row = next;
+    }
+    if (!back.has(data.first)) return [];
+    const out = [];
+    for (let i = data.first; i !== null; i = back.get(i)) out.push(i);
+    return out;
+  }
+  function trail(id) {
+    for (const old of svg.querySelectorAll(".trail")) old.remove();
+    lit = id;
+    if (!id || line.has(id) || !last || !last.boxes[id]) return;
+    const way = up(id);
+    for (const points of window.FamilyTree.route(last, way.length ? way : [...new Set(by.get(id).spouses.flatMap(up))])) svg.append(ln("trail", points));
+  }
+  for (const [id, c] of Object.entries(cards)) {
+    for (const on of ["pointerenter", "focus"]) c.addEventListener(on, () => trail(id));
+    for (const off of ["pointerleave", "blur"]) c.addEventListener(off, () => trail(null));
+  }
+
+  // moving around: + and - make the tree larger or smaller, Fit shows all of it, and a mouse can drag it
+  function setZoom(z) {
+    const x = (wrap.scrollLeft + wrap.clientWidth / 2) / zoom;
+    zoom = Math.min(1.8, Math.max(0.2, z));
+    tree.style.zoom = zoom;
+    wrap.scrollLeft = x * zoom - wrap.clientWidth / 2;
+  }
+  const zoomer = document.getElementById("fm-tree-zoom");
+  if (zoomer) {
+    zoomer.hidden = false;
+    zoomer.addEventListener("click", (e) => {
+      const z = e.target.dataset.zoom;
+      if (z === "in") setZoom(zoom * 1.25); else if (z === "out") setZoom(zoom / 1.25);
+      else if (z === "fit") { setZoom(Math.min(1, (wrap.clientWidth - 40) / (last.width + GUT))); wrap.scrollLeft = 0; }
+    });
+  }
+  let drag = null, moved = false;
+  wrap.classList.add("live");
+  wrap.addEventListener("pointerdown", (e) => { if (e.button === 0 && e.pointerType === "mouse") { drag = { x: e.clientX, y: e.clientY, l: wrap.scrollLeft, t: window.scrollY }; moved = false; } });
+  window.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 6) return;
+    moved = true; wrap.classList.add("panning");
+    wrap.scrollLeft = drag.l - (e.clientX - drag.x); window.scrollTo(0, drag.t - (e.clientY - drag.y));
+  });
+  window.addEventListener("pointerup", () => { drag = null; wrap.classList.remove("panning"); });
+  wrap.addEventListener("dragstart", (e) => e.preventDefault());
+  wrap.addEventListener("click", (e) => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
+
+  // index.html#show=n12, from "Find a relative" or a person's page: open their branch and bring their card to the middle
+  function show() {
+    const m = location.hash.match(/^#show=(n\d+)$/), id = m && m[1];
+    if (!id || !cards[id]) return false;
+    if (!last.boxes[id] && open !== null) {
+      const more = new Set(open);
+      let row = by.get(id).parents.length ? [id] : by.get(id).spouses.slice();
+      const seen = new Set();
+      while (row.length) {
+        const next = [];
+        for (const i of row) {
+          if (seen.has(i) || line.has(i)) continue;
+          seen.add(i);
+          for (const a of by.get(i).parents) { more.add(a); for (const s of by.get(a).spouses) more.add(s); next.push(a); }
+        }
+        row = next;
+      }
+      open = more; draw();
+      if (!last.boxes[id]) { open = new Set(every); draw(); }
+      save();
+    }
+    const at = last.boxes[id], c = cards[id];
+    if (!at) return false;
+    wrap.scrollLeft = (GUT + at.x + last.card.w / 2) * zoom - wrap.clientWidth / 2;
+    window.scrollTo(0, c.getBoundingClientRect().top + window.scrollY - window.innerHeight / 2);
+    c.classList.remove("found"); void c.offsetWidth; c.classList.add("found");
+    if (c.href) c.focus({ preventScroll: true });
+    return true;
+  }
+  window.addEventListener("hashchange", show);
   const lineBtn = document.getElementById("fm-tree-line"), allBtn = document.getElementById("fm-tree-all");
   if (lineBtn) lineBtn.addEventListener("click", () => { open = new Set(); save(); centre(draw()); });
   if (allBtn) allBtn.addEventListener("click", () => { open = new Set(every); save(); centre(draw()); });
   centre(draw());
+  show();
 })();

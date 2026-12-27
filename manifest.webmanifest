@@ -1,0 +1,20 @@
+{
+ "name": "Kelly Family Map",
+ "short_name": "Family Map",
+ "start_url": "./index.html",
+ "display": "browser",
+ "background_color": "#edf3f1",
+ "theme_color": "#0b5d4b",
+ "icons": [
+  {
+   "src": "icon.svg",
+   "type": "image/svg+xml",
+   "sizes": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "type": "image/png",
+   "sizes": "512x512"
+  }
+ ]
+}
