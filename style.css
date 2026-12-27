@@ -89,6 +89,7 @@ a.tc:hover { box-shadow: 0 2px 8px rgba(0,0,0,.18); }
 .tree .card.fresh { animation: fm-fresh .5s ease-out; }
 @keyframes fm-fresh { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .tree .card.fresh { animation: none; } }
+@media (min-width: 701px) { .treebar { padding-right: 150px; } }  /* clear of the My profile button */
 .mapnav { max-width: 1200px; margin: 0 auto; padding: 10px 20px 0; font-size: 14px; color: var(--muted); }
 .addresses li { margin: 4px 0; }
 a.pl { text-decoration: underline; }

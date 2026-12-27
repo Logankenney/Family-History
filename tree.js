@@ -199,8 +199,8 @@
       b.style.left = `${t.x}px`; b.style.top = `${t.y - 3}px`;
       b.setAttribute("aria-expanded", t.open ? "true" : "false");
       const what = t.n === 1 ? "child" : "children";
-      b.textContent = t.open ? "− fold" : `+ ${t.n} more`;
-      b.title = t.open ? `Fold this branch away (${t.n} ${what})` : `Open this branch: ${t.n} more ${what}`;
+      b.textContent = t.open ? "− hide" : `+ ${t.n} more`;
+      b.title = t.open ? `Hide this branch (${t.n} ${what})` : `Show ${t.n} more ${what} in this family`;
       b.setAttribute("aria-label", b.title);
       b.addEventListener("click", () => {
         if (open === null) open = new Set(every);
@@ -220,7 +220,7 @@
       bar.hidden = false;
       document.getElementById("fm-tree-line").setAttribute("aria-pressed", folded ? "true" : "false");
       document.getElementById("fm-tree-all").setAttribute("aria-pressed", opened ? "true" : "false");
-      bar.querySelector(".treehint").firstChild.textContent = (folded ? "Showing the direct line. " : opened ? "Showing every branch. " : "Showing the direct line and the branches you opened. ") + "Press ";
+      bar.querySelector(".treehint").firstChild.textContent = (folded ? "This is the direct line, from parent to child. " : opened ? "This is the whole family tree. " : "This is the direct line, with the branches you opened. ") + "Select ";
     }
     last = L;
     return L;
