@@ -52,7 +52,7 @@
   }
   // 2026-12-15: when the sign-in service is off or unreachable, say so. It used to read as a wrong password, or as
   // "picture not available", which sent relatives round in circles.
-  const DOWN = "The family sign-in is not answering right now. Nothing is wrong with your account or your password. Please try again in a few minutes.";
+  const DOWN = "We cannot reach the family sign-in right now. Your account and password are fine. Please try again in a few minutes.";
   const enc = encodeURIComponent;
   const gotrue = (captcha) => (captcha ? { gotrue_meta_security: { captcha_token: captcha } } : {});
   const minimal = { Prefer: "return=minimal" };
@@ -204,7 +204,7 @@
     history.replaceState(null, "", location.pathname + location.search);
   } else if (frag.get("error_description")) {
     history.replaceState(null, "", location.pathname + location.search);
-    say("fm-in-msg", "That sign-in link did not work. It may have expired: ask for a new one.", "bad");
+    say("fm-in-msg", "That sign-in link did not work. It may have expired, so please ask for a new one.", "bad");
   }
   async function fresh() {
     if (!session) throw new Error("signed out");
@@ -221,7 +221,7 @@
   const RULES = [
     ["len", `At least ${MINPW} characters`, (p) => p.length >= MINPW],
     ["upper", "A capital letter", (p) => /[A-Z]/.test(p)],
-    ["lower", "A small letter", (p) => /[a-z]/.test(p)],
+    ["lower", "A lowercase letter", (p) => /[a-z]/.test(p)],
     ["digit", "A number", (p) => /[0-9]/.test(p)],
     ["symbol", "A symbol such as ! ? # or &", (p) => /[^A-Za-z0-9\s]/.test(p)],
     ["plain", "Not a common password, a repeated pattern, or your email name", (p, email) => {
@@ -245,8 +245,8 @@
       bar.value = score;
       word.textContent = !p ? "" : ["", "Too weak", "Too weak", "Not strong enough yet", "Strong", "Very strong"][score];
       const same = p !== "" && p === f.again.value;
-      f.again.setCustomValidity(f.again.value && !same ? "The two passwords are not the same." : "");
-      form.querySelector(".pw-match").textContent = !f.again.value ? "" : same ? "The two passwords match." : "The two passwords are not the same yet.";
+      f.again.setCustomValidity(f.again.value && !same ? "The two passwords do not match." : "");
+      form.querySelector(".pw-match").textContent = !f.again.value ? "" : same ? "The two passwords match." : "The two passwords do not match yet.";
       button.disabled = !(met === RULES.length && same && (!f.consent || f.consent.checked) && (!f.email || f.email.checkValidity()));
     };
     form.addEventListener("input", check); form.addEventListener("change", check); form.addEventListener("reset", () => setTimeout(check, 0));
@@ -296,28 +296,28 @@
     catch (x) {
       if (x.down) { say("fm-in-msg", DOWN, "bad"); return; }
       pwForm.elements.password.value = "";
-      say("fm-in-msg", x.status === 429 ? "Too many tries from here. Please wait a few minutes, then try again."
-        : "That email and password did not match. Check the email for typing mistakes and try the password again, or press Forgot password. New here? Press \u201cI\u2019m new here\u201d above.", "bad");
+      say("fm-in-msg", x.status === 429 ? "There have been too many tries. Please wait a few minutes, then try again."
+        : "That email and password do not match. Check both and try again, or press Forgot password. New here? Press \u201cI\u2019m new here\u201d above.", "bad");
     }
     finally { captchaUsed("in"); }
   });
   $("fm-forgot").addEventListener("click", async () => {
     const email = pwForm.elements.email.value.trim().toLowerCase();
-    if (!email || !pwForm.elements.email.checkValidity()) { say("fm-in-msg", "Type your email first, then press Forgot password.", "bad"); pwForm.elements.email.focus(); return; }
+    if (!email || !pwForm.elements.email.checkValidity()) { say("fm-in-msg", "Enter your email first, then press Forgot password.", "bad"); pwForm.elements.email.focus(); return; }
     const human = captchaToken("in");
     if (human === null) { say("fm-in-msg", "Please finish the check above first, then press Forgot password.", "bad"); return; }
     wantsKeep();
     let down = false;
     try { await api.recover(email, human); } catch (x) { down = !!x.down; /* otherwise the same answer either way */ } finally { captchaUsed("in"); }
     if (down) { say("fm-in-msg", DOWN, "bad"); return; }
-    say("fm-in-msg", "If this email has an account, a link to choose a new password is on its way. It can take a few minutes. Check the spam folder too.", "good");
+    say("fm-in-msg", "If this email has an account, a link to choose a new password is on its way. It can take a few minutes. If you do not see it, check your spam folder.", "good");
   });
   $("fm-setpw-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target.elements;
     const bad = failing(f.password.value, session && session.email);
     if (bad.length) { say("fm-setpw-msg", `The password still needs: ${bad.join("; ")}.`, "bad"); return; }
-    if (f.password.value !== f.again.value) { say("fm-setpw-msg", "The two passwords are not the same.", "bad"); return; }
+    if (f.password.value !== f.again.value) { say("fm-setpw-msg", "The two passwords do not match.", "bad"); return; }
     try { await api.setPassword(await fresh(), f.password.value); e.target.reset(); recovering = false; say("fm-setpw-msg", "Your password is saved. You can sign in with it next time.", "good"); }
     catch (x) { say("fm-setpw-msg", x.down ? DOWN : (x.message || "It could not be saved. Please try again."), "bad"); }
   });
@@ -330,7 +330,7 @@
     // checked again here, whatever the button shows: strong, the same twice, and the consent ticked
     const bad = failing(f.password.value, email);
     if (bad.length) { say("fm-up-msg", `The password still needs: ${bad.join("; ")}.`, "bad"); return; }
-    if (f.password.value !== f.again.value) { say("fm-up-msg", "The two passwords are not the same.", "bad"); return; }
+    if (f.password.value !== f.again.value) { say("fm-up-msg", "The two passwords do not match.", "bad"); return; }
     if (!f.consent.checked) { say("fm-up-msg", "Please tick the box to agree first.", "bad"); return; }
     const human = captchaToken("up");
     if (human === null) { say("fm-up-msg", "Please finish the check above the Sign up button first.", "bad"); return; }
@@ -343,9 +343,9 @@
       if (x.down) { say("fm-up-msg", DOWN, "bad"); return; }
       f.password.value = ""; f.again.value = ""; emailForm.dispatchEvent(new Event("input"));
       const weak = /weak|password/i.test(`${x.code || ""} ${x.message || ""}`);
-      if (x.status === 429) { say("fm-up-msg", "Too many tries from here. Please wait a few minutes, then try again.", "bad"); return; }
+      if (x.status === 429) { say("fm-up-msg", "There have been too many tries. Please wait a few minutes, then try again.", "bad"); return; }
       say("fm-up-msg", weak ? "That password was not accepted. Please choose a stronger one."
-        : "This account could not be created yet. Sign-up works only for an email a family member has invited. Check that you typed the same email they invited, or ask them to invite this one. Already signed up before? Press \u201cI have an account\u201d above.", "bad");
+        : "We could not create this account. You can only sign up with an email a relative has invited. Check that you typed the same address, or ask them to invite this one. Already have an account? Press \u201cI have an account\u201d above.", "bad");
       return;
     }
     captchaUsed("up");
@@ -353,7 +353,7 @@
     // signed in straight away, then on to the Family Map view (2026-12-02 08:36Z "push the family map page after authentication")
     if (made) { keep(made); say("fm-up-msg", ""); await enter(); $("fm-trees").scrollIntoView({ block: "start" }); return; }
     // no session came back: the account already exists, or the sign-in service still wants the email confirmed
-    say("fm-up-msg", "Nearly there. If this email already has an account, press \u201cI have an account\u201d above and sign in, or use Forgot password. Otherwise check your email to confirm it, then sign in.", "good");
+    say("fm-up-msg", "You are nearly there. If this email already has an account, press \u201cI have an account\u201d above and sign in, or use Forgot password. If not, check your inbox for an email to confirm your address, then sign in.", "good");
   });
   $("fm-out").addEventListener("click", async () => { if (session) await api.signOut(session); remember = false; keep(null); cookie.clear(); store.removeItem("fm-remember"); location.reload(); });
 
@@ -417,14 +417,14 @@
     const names = (a) => a.join(", ");
     const steps = [
       me.person_ref ? ["done", "You are confirmed", "The family admin has matched this email to you."]
-        : claim ? ["wait", "Waiting for the family admin to confirm you", "Sent. Nothing more to do here. This usually takes a few days. You can close this page and come back."]
-        : ["now", "Tell us who you are", refused ? "Your last request was not confirmed. Check your details and send it again, or ask the family member who invited you." : "Fill in the short form below, so the family can confirm it is really you.", "fm-start"],
-      openTo.length ? ["done", `Your families are open: ${names(openTo)}`, asked.length ? `Still waiting for approval: ${names(asked)}.` : "Scroll down to Your families to look through them."]
-        : asked.length ? ["wait", `Waiting for approval: ${names(asked)}`, "The head of each family, or the family admin, approves who may see it."]
+        : claim ? ["wait", "Waiting for the family admin to confirm you", "We have your details, and there is nothing more for you to do. This usually takes a few days, so you can close this page and come back later."]
+        : ["now", "Tell us who you are", refused ? "We could not confirm your last request. Check your details and send it again, or ask the relative who invited you." : "Fill in the short form below so the family can confirm that it is really you.", "fm-start"],
+      openTo.length ? ["done", `Your families are open: ${names(openTo)}`, asked.length ? `Still waiting for approval: ${names(asked)}.` : "Find them below, under Your families."]
+        : asked.length ? ["wait", `Waiting for approval: ${names(asked)}`, "The head of each family, or the family admin, approves who can see it."]
         : ["now", "Ask to see your families", "Tick the families you belong to.", me.person_ref || claim ? "fm-join" : "fm-start"],
-      built ? ["done", "Your profile is started", "Add to it whenever you like with Edit my profile.", "fm-edit-open"]
-        : me.person_ref ? ["now", "Build your profile", "Add what you would like the family to know. It stays private.", "fm-edit"]
-        : ["", "Build your profile", "This opens once you are confirmed."],
+      built ? ["done", "Your profile is started", "Press Edit my profile to add more whenever you like.", "fm-edit-open"]
+        : me.person_ref ? ["now", "Build your profile", "Tell the family about yourself. It stays private.", "fm-edit"]
+        : ["", "Build your profile", "You can do this once you are confirmed."],
     ];
     // only one step is "the next thing to do"
     let lit = false;
@@ -497,8 +497,8 @@
     let sent = 0;
     for (const file of files) {
       const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[file.type];
-      if (!ext) { say("fm-gp-msg", `${file.name} is not a picture this page can take. Use a JPG, PNG or WEBP (a phone photo is fine; a HEIC photo needs saving as JPG first).`, "bad"); continue; }
-      if (file.size > Number(ds.maxpic)) { say("fm-gp-msg", `${file.name} is too big. Each picture can be up to 5 MB: send a smaller copy.`, "bad"); continue; }
+      if (!ext) { say("fm-gp-msg", `${file.name} cannot be used here. Please choose a JPG, PNG or WEBP picture. If it is a HEIC photo from an iPhone, save it as a JPG first.`, "bad"); continue; }
+      if (file.size > Number(ds.maxpic)) { say("fm-gp-msg", `${file.name} is too big. Each picture can be up to 5 MB, so please send a smaller copy.`, "bad"); continue; }
       say("fm-gp-msg", `Sending ${file.name}…`);
       const row = { person_ref: ref, path: `inbox/${ref}/${crypto.randomUUID()}.${ext}`, from_name: f.from_name.value.trim(),
                     relationship: f.relationship.value.trim(), caption: f.caption.value.trim() };
@@ -602,7 +602,7 @@
     if (f.photo) { const img = el("img", { className: "avatar", alt: "Profile picture" }); box.append(img); showPicture(f.photo, img); }
     const dl = el("dl", { className: "view" });
     for (const k of KEYS) if (f[k] && k !== "photo" && k !== "pictures") dl.append(el("dt", { textContent: LABELS[k] || k }), el("dd", { textContent: k === "confirmed" ? confirmedText(f[k]) : f[k] }));
-    box.append(row ? dl : el("p", { className: "muted", textContent: "No approved profile yet." }));
+    box.append(row ? dl : el("p", { className: "muted", textContent: "This person has no approved profile yet." }));
     if (row) box.append(el("p", { className: "muted", textContent: `Last approved ${new Date(row.updated_at).toLocaleString()} by ${row.updated_by}.` }));
     // the admin links a sign-in email to this person, and may make them a head of family
     const link = el("form", { className: "card" });
@@ -628,9 +628,9 @@
     if (!inviteForm.reportValidity()) return;
     const email = inviteForm.elements.email.value.trim().toLowerCase();
     try { await api.invite(await fresh(), email); }
-    catch (x) { if (!(x.status === 409 || x.code === "23505")) { say("fm-invite-msg", x.down ? DOWN : "That invitation could not be added. Check the email address and try again.", "bad"); return; } }
+    catch (x) { if (!(x.status === 409 || x.code === "23505")) { say("fm-invite-msg", x.down ? DOWN : "We could not add that invitation. Check the email address and try again.", "bad"); return; } }
     inviteForm.reset();
-    say("fm-invite-msg", `Done. ${email} can now create an account here. Send them this page's address and tell them to press \u201cI\u2019m new here\u201d and use exactly that email.`, "good");
+    say("fm-invite-msg", `${email} is invited and can now create an account. Send them the address of this page, and ask them to press \u201cI\u2019m new here\u201d and use that exact email.`, "good");
   });
 
   // ---- my profile / modify / add ----------------------------------------------------------------------------------
@@ -654,7 +654,7 @@
     pics = (approved.pictures || "").split(/\s+/).filter(Boolean); photo = approved.photo || "";
     drawPictures();
     prof.elements.reference.value = "";
-    say("fm-save-msg", how === "add" ? "" : (Object.keys(approved).length ? "Showing the approved version." : "Nothing approved yet."));
+    say("fm-save-msg", how === "add" ? "" : (Object.keys(approved).length ? "This is the approved version." : "Nothing has been approved yet."));
     if (how !== "mine") $("fm-edit").scrollIntoView();
   }
   // ---- registering an email to a profile, confirmed by the admin (see controller/familyaccount.py) -----------------
@@ -665,7 +665,7 @@
     try { rows = await api.edits(await fresh(), { mine: session.email }); } catch (_) { rows = []; }
     const open = rows.find((r) => r.kind === "claim" && (r.status === "pending" || r.status === "checked"));
     regForm.hidden = !!open;
-    say("fm-reg-msg", open ? "Thank you. Your details are with the family admin. There is nothing more to do here: once you are confirmed, this page opens your profile. You can close it and come back any time." : "", open ? "good" : "");
+    say("fm-reg-msg", open ? "Thank you. The family admin has your details, and there is nothing more for you to do. Once you are confirmed, your profile opens on this page. You can close it and come back any time." : "", open ? "good" : "");
     // the families to ask for, in the same step (each still opens only when its head or the admin approves it)
     const box = $("fm-reg-families");
     const free = famRows.filter((f) => !f.my_status);
@@ -690,12 +690,12 @@
       const wanted = [...regForm.querySelectorAll("input[name=family]:checked")].map((b) => b.value);
       for (const tree of wanted) { try { await api.askJoin(await fresh(), { tree, email: session.email }); } catch (_) { /* already asked */ } }
       regForm.hidden = true;
-      say("fm-reg-msg", `Sent. Thank you. The family admin will confirm you${wanted.length ? ", and each family you ticked opens once it is approved" : ""}. This usually takes a few days. You can close this page; next time you sign in it shows where things stand.`, "good");
+      say("fm-reg-msg", `Thank you, your details are sent. The family admin will confirm you${wanted.length ? ", and each family you ticked opens once it is approved" : ""}. This usually takes a few days. You can close this page and sign in later to see where things stand.`, "good");
       show("fm-trees", true); show("fm-invite", true);
       if (wanted.length) await loadFamilies();
       drawSteps(await loadMine());
       $("fm-steps").scrollIntoView({ behavior: "smooth", block: "start" });
-    } catch (x) { say("fm-reg-msg", x.down ? DOWN : "It could not be sent. Please check your connection and try again.", "bad"); }
+    } catch (x) { say("fm-reg-msg", x.down ? DOWN : "We could not send this. Please check your connection and try again.", "bad"); }
   });
 
   function drawPictures() {
@@ -724,11 +724,11 @@
     e.target.value = "";
     for (const file of files) {
       const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[file.type];
-      if (!ext) { say("fm-save-msg", `${file.name} is not a picture this page can take. Use a JPG, PNG or WEBP (a phone photo is fine; a HEIC photo needs saving as JPG first).`, "bad"); continue; }
-      if (file.size > Number(ds.maxpic)) { say("fm-save-msg", `${file.name} is too big. Each picture can be up to 5 MB: send a smaller copy.`, "bad"); continue; }
+      if (!ext) { say("fm-save-msg", `${file.name} cannot be used here. Please choose a JPG, PNG or WEBP picture. If it is a HEIC photo from an iPhone, save it as a JPG first.`, "bad"); continue; }
+      if (file.size > Number(ds.maxpic)) { say("fm-save-msg", `${file.name} is too big. Each picture can be up to 5 MB, so please send a smaller copy.`, "bad"); continue; }
       const path = `${editing}/${crypto.randomUUID()}.${ext}`;
       say("fm-save-msg", "Uploading…");
-      try { await api.upload(await fresh(), path, file); pics.push(path); if (!photo) photo = path; drawPictures(); say("fm-save-msg", "Picture added. It is private, and it counts once your changes are approved.", "good"); }
+      try { await api.upload(await fresh(), path, file); pics.push(path); if (!photo) photo = path; drawPictures(); say("fm-save-msg", "Your picture is uploaded and private. Press Send for approval to add it to your profile.", "good"); }
       catch (x) { say("fm-save-msg", x.down ? DOWN : `${file.name} could not be uploaded. Please try again.`, "bad"); }
     }
   });
@@ -749,16 +749,16 @@
     // only what changed from the approved version is sent (a blank field clears it once approved)
     const changes = {};
     for (const [k, v] of Object.entries(fields)) if ((approved[k] || "") !== v) changes[k] = v;
-    if (!Object.keys(changes).length) { say("fm-save-msg", "Nothing has changed yet, so there is nothing to send."); return; }
-    if (mode === "add" && !fields.full_name) { say("fm-save-msg", "A new person needs a name.", "bad"); prof.elements.full_name.focus(); return; }
+    if (!Object.keys(changes).length) { say("fm-save-msg", "You have not changed anything yet."); return; }
+    if (mode === "add" && !fields.full_name) { say("fm-save-msg", "Please enter a name for this person.", "bad"); prof.elements.full_name.focus(); return; }
     say("fm-save-msg", "Sending…");
     try {
       await api.suggest(await fresh(), { person_ref: editing, kind: mode === "add" ? "add" : "modify", fields: changes, reference: prof.elements.reference.value.trim() });
-      say("fm-save-msg", "Sent for approval. Thank you. It is checked and then approved by the family admin or a head of family; until then the approved version stays. You can follow it under Your changes.", "good");
+      say("fm-save-msg", "Thank you, your changes are sent for approval. The family admin or a head of family will review them. Until then, your profile stays as it was. You can follow them under Your changes.", "good");
       if (mode === "add") mode = "modify";
       drawSteps(await loadMine()); if (isReviewer()) { await loadQueue(); drawTodo(); }
       backToSite("fm-save-msg");
-    } catch (x) { say("fm-save-msg", x.down ? DOWN : "It could not be sent. Please check your connection and try again.", "bad"); }
+    } catch (x) { say("fm-save-msg", x.down ? DOWN : "We could not send this. Please check your connection and try again.", "bad"); }
   });
 
   // after a save, the families again (2026-12-02 06:32Z "log and send updates to jarvis and load the family map"):
@@ -938,7 +938,7 @@
       }
       parts.push(el("h4", { textContent: "Sources" }), ul);
     }
-    if (!Object.keys(f).length) parts.push(el("p", { className: "muted", textContent: "No research notes for this person yet." }));
+    if (!Object.keys(f).length) parts.push(el("p", { className: "muted", textContent: "We have no research notes for this person yet." }));
     box.replaceChildren(el("div", { className: "card" }, ...parts));
     box.hidden = false;
     box.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -951,7 +951,7 @@
     const need = pick.filter((t) => !treeDocs[t]);
     if (need.length) {
       try { for (const r of (await api.treeDocs(await fresh(), need)) || []) treeDocs[r.tree] = r.doc; }
-      catch (_) { box.append(el("p", { className: "msg bad", textContent: "The trees could not be loaded." })); return; }
+      catch (_) { box.append(el("p", { className: "msg bad", textContent: "We could not load the family trees. Please try again." })); return; }
     }
     for (const t of pick) {
       const doc = treeDocs[t];
@@ -971,7 +971,7 @@
     if (store.getItem(TKEY) === null && myTrees.length) store.setItem(TKEY, JSON.stringify(myTrees.map((t) => t.slug)));   // first look: all of them open
     const list = $("fm-tree-list"), sel = chosen();
     list.replaceChildren();
-    if (!myTrees.length) list.append(el("p", { className: "muted", textContent: "No family is open to you yet. Ask to see your families below; each one opens once it is approved." }));
+    if (!myTrees.length) list.append(el("p", { className: "muted", textContent: "You cannot see any families yet. Ask to see yours below, and each one opens once it is approved." }));
     for (const t of myTrees) {
       const box = el("input", { type: "checkbox", value: t.slug, checked: sel.includes(t.slug) });
       box.addEventListener("change", () => {
@@ -1006,9 +1006,9 @@
     e.preventDefault();
     const f = e.target, title = f.elements.title.value.trim();
     const slug = title.toLowerCase().replace(/[^a-z]/g, "").slice(0, 20);
-    if (!TREE_SLUG.test(slug)) { asked("fm-newtree-msg", "Use a family name of at least two letters.", false); return; }
-    try { await api.askTree(await fresh(), { slug, title }); f.reset(); asked("fm-newtree-msg", "Asked. The family is added once the admin approves it; you will then look after it.", true); }
-    catch (x) { asked("fm-newtree-msg", x.code === "23505" ? "There is already a family with that name: ask for access to it instead." : (x.message || "It could not be sent."), false); }
+    if (!TREE_SLUG.test(slug)) { asked("fm-newtree-msg", "Enter a family name of at least two letters.", false); return; }
+    try { await api.askTree(await fresh(), { slug, title }); f.reset(); asked("fm-newtree-msg", "Your request is sent. If the admin approves it, the family is added and you become its head.", true); }
+    catch (x) { asked("fm-newtree-msg", x.code === "23505" ? "There is already a family with that name. Ask to see it instead." : (x.message || "It could not be sent."), false); }
   });
   async function loadFamilies() {
     // every family's name (nothing else) and where my own request stands; tick and ask for access
@@ -1020,7 +1020,7 @@
     const open = fams.filter((f) => f.my_status !== "approved");
     show("fm-join", open.length > 0);
     for (const f of open) {
-      const state = f.my_status === "pending" ? " (asked: waiting for approval)" : f.my_status === "rejected" ? " (not approved: ask the family member who invited you)" : "";
+      const state = f.my_status === "pending" ? " (waiting for approval)" : f.my_status === "rejected" ? " (not approved; ask the relative who invited you)" : "";
       const tick = el("input", { type: "checkbox", value: f.slug, disabled: !!f.my_status });
       box.append(el("label", { className: "tick" }, tick, ` ${f.title}${state}`));
     }
@@ -1028,12 +1028,12 @@
   $("fm-join-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const picked = [...$("fm-family-list").querySelectorAll("input:checked")].map((x) => x.value);
-    if (!picked.length) { asked("fm-join-msg", "Tick the families you belong to.", false); return; }
+    if (!picked.length) { asked("fm-join-msg", "Tick at least one family first.", false); return; }
     let sent = 0;
     for (const tree of picked) {
       try { await api.askJoin(await fresh(), { tree, email: session.email }); sent += 1; } catch (_) { /* already asked */ }
     }
-    asked("fm-join-msg", sent ? "Sent. Each family opens here once its head or the family admin approves it. There is nothing more to do for now." : "Those requests were already sent. They are waiting for approval.", sent > 0);
+    asked("fm-join-msg", sent ? "Your request is sent. Each family opens here once it is approved. There is nothing more for you to do." : "You have already asked to see these families. They are waiting for approval.", sent > 0);
     await loadFamilies();
     drawSteps(await loadMine());
   });
@@ -1041,10 +1041,10 @@
     e.preventDefault();
     const f = e.target, tree_b = f.elements.to.value;
     const b = { tree_a: $("fm-branch-from").value, tree_b, person_ref: $("fm-branch-person").value, note: f.elements.note.value.trim() };
-    if (!b.tree_a || !b.person_ref) { asked("fm-branch-msg", "Choose one of your trees and the person who joins them.", false); return; }
+    if (!b.tree_a || !b.person_ref) { asked("fm-branch-msg", "Choose one of your families and the person who joins the two.", false); return; }
     if (!TREE_SLUG.test(tree_b) || tree_b === b.tree_a) { asked("fm-branch-msg", "Choose the other family.", false); return; }
-    try { await api.askBranch(await fresh(), b); f.reset(); asked("fm-branch-msg", "Asked. The branch is added once the head of the other family approves it.", true); }
-    catch (x) { asked("fm-branch-msg", x.code === "23505" ? "That branch has already been asked for." : "It could not be sent. Check the other tree's name.", false); }
+    try { await api.askBranch(await fresh(), b); f.reset(); asked("fm-branch-msg", "Your request is sent. The two families are connected once the head of the other family approves it.", true); }
+    catch (x) { asked("fm-branch-msg", x.code === "23505" ? "Someone has already asked to connect these families." : "We could not send this. Please check the other family and try again.", false); }
   });
   async function loadAgentAccess() {
     // agent access permissions (admin only): agents may not approve family requests unless this is switched on
