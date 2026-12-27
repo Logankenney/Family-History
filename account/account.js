@@ -93,6 +93,9 @@
     inboxReview: (s, id, decision) => call("/rest/v1/rpc/fm_picture_review", { method: "POST", body: { inbox_id: id, decision } }, s.token),
     // the memory wall on the Obituary tab (2026-12-26): posts waiting for the admin or a head of family
     memInbox: (s) => call("/rest/v1/rpc/fm_memory_inbox", { method: "POST", body: {} }, s.token),
+    // "Verify this information" at the bottom of a person's page (2026-12-27): waiting for the admin or a head of family
+    verInbox: (s) => call("/rest/v1/rpc/fm_verify_inbox", { method: "POST", body: {} }, s.token),
+    verReview: (s, id, decision) => call("/rest/v1/rpc/fm_verify_review", { method: "POST", body: { verify_id: id, decision } }, s.token),
     memReview: (s, id, decision) => call("/rest/v1/rpc/fm_memory_review", { method: "POST", body: { memory_id: id, decision } }, s.token),
     picture: (s, path) => call(`/storage/v1/object/authenticated/fm-pictures/${path}`, { blob: true }, s.token),
     myTrees: (s) => call("/rest/v1/rpc/fm_my_trees", { method: "POST", body: {} }, s.token),
@@ -144,6 +147,8 @@
       { method: "PUT", raw: file, headers: { "Content-Type": file.type } }, token),
     inbox: (s) => call("/v1/inbox", {}, s.token),
     inboxReview: (s, id, decision) => call(`/v1/inbox/${enc(id)}/review`, { method: "POST", body: { decision } }, s.token),
+    verInbox: (s) => call("/v1/verifications/inbox", {}, s.token),
+    verReview: (s, id, decision) => call(`/v1/verifications/${enc(id)}/review`, { method: "POST", body: { decision } }, s.token),
     memInbox: (s) => call("/v1/memories/inbox", {}, s.token),
     memReview: (s, id, decision) => call(`/v1/memories/${enc(id)}/review`, { method: "POST", body: { decision } }, s.token),
     picture: (s, path) => call(`/v1/pictures/${path}`, { blob: true }, s.token),
@@ -382,7 +387,7 @@
     show("fm-admin", isAdmin());
     show("fm-review", isReviewer());
     if (isAdmin()) await loadPeople(rows);
-    if (isReviewer()) { await loadQueue(); await loadInbox(); await loadMemories(); }
+    if (isReviewer()) { await loadQueue(); await loadInbox(); await loadVerify(); await loadMemories(); }
     await loadTrees();
     if (me.person_ref) await openEditor(me.person_ref, "mine");
     else await registration();
@@ -404,7 +409,7 @@
   // "make this ... more user friendly and family vertification process freindly": a relative always sees what they
   // have done, what is waiting on someone else, and the one thing to do next. Nothing here grants anything; it only
   // reads what the page already loaded.
-  let famRows = [], waiting = { asks: 0, edits: 0, claims: 0, pics: 0 };
+  let famRows = [], waiting = { asks: 0, edits: 0, claims: 0, pics: 0, checks: 0 };
   const jump = (id) => { const t = $(id); if (!t) return; if (t.tagName === "DETAILS") t.open = true; t.scrollIntoView({ behavior: "smooth", block: "start" }); };
   function drawSteps(mine) {
     const box = $("fm-steps");
@@ -447,7 +452,8 @@
     const items = [[waiting.claims, "new relative to confirm", "new relatives to confirm", "fm-review"],
                    [waiting.asks, "family request", "family requests", "fm-tree-review"],
                    [waiting.edits, "profile change", "profile changes", "fm-review"],
-                   [waiting.pics, "picture", "pictures", "fm-inbox-head"]].filter(([n]) => n > 0);
+                   [waiting.pics, "picture", "pictures", "fm-inbox-head"],
+                   [waiting.checks || 0, "page to verify", "pages to verify", "fm-ver-head"]].filter(([n]) => n > 0);
     const list = el("div", { className: "todo" });
     for (const [n, one, many, target] of items) {
       const b = el("button", { type: "button" }, el("b", { textContent: String(n) }), n === 1 ? one : many);
@@ -532,6 +538,29 @@
           el("p", { textContent: `From ${who}${r.relationship ? `, ${r.relationship}` : ""} · ${new Date(r.submitted_at).toLocaleString()}` }),
           r.caption ? el("p", { textContent: r.caption }) : null, el("div", { className: "row" }, yes, no, out))));
       showPicture(r.path, img);
+    }
+  }
+
+  // ---- "Verify this information" from the bottom of a person's page (2026-12-27): confirm it, and the page shows Verified
+  async function loadVerify() {
+    const box = $("fm-ver");
+    let rows = [];
+    try { rows = (await api.verInbox(await fresh())) || []; } catch (_) { rows = []; }
+    waiting.checks = rows.length; drawTodo();
+    box.replaceChildren(el("p", { className: "msg", textContent: rows.length ? "" : "No pages are waiting to be verified." }));
+    for (const r of rows) {
+      const right = r.verdict === "correct", out = el("span", { className: "msg" });
+      const yes = el("button", { type: "button", textContent: right ? "Confirm: show Verified" : "Mark as dealt with" });
+      const no = el("button", { type: "button", className: "plain", textContent: right ? "Do not confirm" : "Dismiss" });
+      const go = async (d) => {
+        try { await api.verReview(await fresh(), r.id, d); yes.disabled = no.disabled = true; waiting.checks = Math.max(0, waiting.checks - 1); drawTodo();
+          out.className = "msg good"; out.textContent = d !== "confirmed" ? "Set aside." : right ? "Confirmed: their page now shows Verified." : "Done. Their page no longer shows Verified."; }
+        catch (x) { out.textContent = x.message || "It could not be saved."; out.className = "msg bad"; }
+      };
+      yes.addEventListener("click", () => go("confirmed")); no.addEventListener("click", () => go("declined"));
+      box.append(el("div", { className: "card" }, el("p", {}, el("b", { textContent: `${nameOf(r.person_ref) || r.person_ref}: ${right ? "everything is right" : "something is wrong"}` })),
+        el("p", { textContent: `From ${r.from_name}${r.relationship ? `, ${r.relationship}` : ""} (${r.submitted_by || "guest"}), ${new Date(r.submitted_at).toLocaleDateString()}` }),
+        r.note ? el("p", { className: "mem-body", textContent: r.note }) : null, el("div", { className: "row" }, yes, no, out)));
     }
   }
 

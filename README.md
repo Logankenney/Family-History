@@ -5,6 +5,8 @@ A static family map website, served by GitHub Pages.
 - `index.html`: the family tree by generation. Click a name to open that person's page.
 - `people/<FamilySearch id>.html`: one page for each person who has died.
 - `<map>/index.html` and `<map>/people/`: the other family maps (Kenney, Remo), built the same way from `docs/family-map/maps/<map>.json`.
+- `relatives/`, `stories/`, `timeline/`, `places/`, `related/`, `help/`: the pages about the whole family. `find.json`: the names "Find a relative" searches.
+- `site.js`, `tree.js`, `related/related.js`, `memories.js`, `verify.js`: the site's own scripts. No page loads anything from another site, apart from the family sign-in service.
 - `vault/places.json`: the Family Map vault's keyed fingerprints of places living relatives confirmed with consent (no names or places; kept by `tools/family_vault.py` in Jarvis, not by this build).
 - Living people are shown only as "Living" (or, for relatives already named in a published source or by the family, by name) and have no page.
 
